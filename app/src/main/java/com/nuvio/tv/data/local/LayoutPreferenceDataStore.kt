@@ -109,6 +109,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val blurUnwatchedEpisodesKey = booleanPreferencesKey("blur_unwatched_episodes")
     private val detailSeasonPostersEnabledKey = booleanPreferencesKey("detail_season_posters_enabled")
     private val hideUnwatchedEpisodesDescriptionKey = booleanPreferencesKey("hide_unwatched_episodes_description")
+    private val hideUnwatchedCastKey = booleanPreferencesKey("hide_unwatched_cast")
     private val randomEpisodeEnabledKey = booleanPreferencesKey("random_episode_enabled")
     private val startupSplashEnabledKey = booleanPreferencesKey("startup_splash_enabled")
     private val alwaysShowLandscapeClearlogoKey = booleanPreferencesKey("always_show_landscape_clearlogo")
@@ -361,6 +362,10 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     val hideUnwatchedEpisodesDescription: Flow<Boolean> = profileFlow { prefs ->
         prefs[hideUnwatchedEpisodesDescriptionKey] ?: false
+    }
+
+    val hideUnwatchedCast: Flow<Boolean> = profileFlow { prefs ->
+        prefs[hideUnwatchedCastKey] ?: false
     }
 
     val randomEpisodeEnabled: Flow<Boolean> = profileFlow { prefs ->
@@ -794,6 +799,12 @@ class LayoutPreferenceDataStore @Inject constructor(
     suspend fun setHideUnwatchedEpisodesDescription(enabled: Boolean) {
         store().edit { prefs ->
             prefs[hideUnwatchedEpisodesDescriptionKey] = enabled
+        }
+    }
+
+    suspend fun setHideUnwatchedCast(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[hideUnwatchedCastKey] = enabled
         }
     }
 

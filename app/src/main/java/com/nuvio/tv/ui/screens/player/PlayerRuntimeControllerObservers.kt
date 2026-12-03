@@ -287,6 +287,44 @@ internal fun PlayerRuntimeController.observeHideUnwatchedEpisodesDescription() {
     }
 }
 
+internal fun PlayerRuntimeController.observeHideUnwatchedCast() {
+    scope.launch {
+        layoutPreferenceDataStore.hideUnwatchedCast.collectLatest { enabled ->
+            _uiState.update { it.copy(hideUnwatchedCast = enabled) }
+        }
+    }
+}
+
+internal fun PlayerRuntimeController.observeMovieWatched() {
+    val id = contentId ?: return
+    val type = contentType ?: return
+    if (type.equals("series", true) || type.equals("tv", true) || type.equals("cloud", true)) return
+    scope.launch {
+        combine(
+            watchProgressRepository.isWatched(id),
+            watchedItemsPreferences.isWatched(id, null, null)
+        ) { repoWatched, localWatched ->
+            repoWatched || localWatched
+        }.collectLatest { watched ->
+            _uiState.update { it.copy(isMovieWatched = watched) }
+        }
+    }
+}
+
+internal fun PlayerRuntimeController.observeSeriesWatched() {
+    val id = contentId ?: return
+    val type = contentType ?: return
+    if (!type.equals("series", true) && !type.equals("tv", true) && !type.equals("anime", true)) return
+    scope.launch {
+        watchedSeriesStateHolder.fullyWatchedSeriesIds.collectLatest { watchedSeriesIds ->
+            val watched = id in watchedSeriesIds
+            _uiState.update { state ->
+                if (state.isSeriesWatched == watched) state else state.copy(isSeriesWatched = watched)
+            }
+        }
+    }
+}
+
 internal fun PlayerRuntimeController.observeEpisodeOptionsOverlayStyle() {
     scope.launch {
         layoutPreferenceDataStore.episodeOptionsOverlayStyle.collectLatest { style ->

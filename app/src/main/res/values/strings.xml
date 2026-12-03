@@ -1160,6 +1160,10 @@
     <string name="layout_hide_unwatched_description">Hide Unwatched Episode Description</string>
     <string name="layout_hide_unwatched_description_sub">Hide episode descriptions until watched to avoid spoilers.</string>
     <string name="episode_description_hidden_spoiler">Description was hidden to prevent spoilers</string>
+    <string name="layout_hide_unwatched_cast">Hide Unwatched Cast</string>
+    <string name="layout_hide_unwatched_cast_sub">Hide cast members for unwatched movies and series to avoid spoilers.</string>
+    <string name="cast_hidden_spoiler">Cast is hidden to prevent spoilers</string>
+    <string name="action_show_cast">Show Cast</string>
     <string name="layout_episode_options_overlay">Episode Options Overlay</string>
     <string name="layout_episode_options_overlay_sub">Choose the appearance shown when holding an episode.</string>
     <string name="layout_episode_options_overlay_none">None</string>
@@ -1205,6 +1209,7 @@
     <string name="layout_trailer_subtitles">Trailer Subtitles</string>
     <string name="layout_trailer_subtitles_sub">Show captions on trailers in your preferred subtitle language, when available.</string>
     <string name="layout_detail_group_episodes">Episodes</string>
+    <string name="layout_detail_group_spoilers">Spoilers</string>
     <string name="layout_detail_group_trailers">Trailers</string>
     <string name="layout_detail_group_metadata">Metadata</string>
     <string name="layout_prefer_external_meta">Prefer meta from external addon</string>

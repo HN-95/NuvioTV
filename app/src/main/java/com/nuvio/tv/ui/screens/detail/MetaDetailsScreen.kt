@@ -950,6 +950,7 @@ fun MetaDetailsScreen(
                     blurUnwatchedEpisodes = uiState.blurUnwatchedEpisodes,
                     seasonPostersEnabled = uiState.seasonPostersEnabled,
                     hideUnwatchedEpisodesDescription = uiState.hideUnwatchedEpisodesDescription,
+                    hideUnwatchedCast = uiState.hideUnwatchedCast,
                     randomEpisodeEnabled = uiState.randomEpisodeEnabled,
                     episodeShuffle = uiState.episodeShuffle,
                     shufflePoolEmpty = uiState.shufflePoolEmpty,
@@ -960,6 +961,7 @@ fun MetaDetailsScreen(
                     detailImdbRatingsVisibility = uiState.detailImdbRatingsVisibility,
                     isMovieWatched = uiState.isMovieWatched,
                     isMovieWatchedPending = uiState.isMovieWatchedPending,
+                    isSeriesWatched = uiState.isSeriesWatched,
                     moreLikeThis = uiState.moreLikeThis,
                     moreLikeThisSource = uiState.moreLikeThisSource,
                     posterCardCornerRadiusDp = posterCardCornerRadiusDp,
@@ -1303,6 +1305,7 @@ private fun MetaDetailsContent(
     blurUnwatchedEpisodes: Boolean,
     seasonPostersEnabled: Boolean,
     hideUnwatchedEpisodesDescription: Boolean = false,
+    hideUnwatchedCast: Boolean = false,
     randomEpisodeEnabled: Boolean,
     episodeShuffle: com.nuvio.tv.domain.model.EpisodeShuffleSettings,
     shufflePoolEmpty: Boolean,
@@ -1313,6 +1316,7 @@ private fun MetaDetailsContent(
     detailImdbRatingsVisibility: DetailImdbRatingsVisibility,
     isMovieWatched: Boolean,
     isMovieWatchedPending: Boolean,
+    isSeriesWatched: Boolean = false,
     moreLikeThis: List<MetaPreview>,
     moreLikeThisSource: MoreLikeThisSource?,
     posterCardCornerRadiusDp: Int = 12,
@@ -2031,6 +2035,22 @@ private fun MetaDetailsContent(
             meta.apiType in listOf("series", "tv")
     }
     val hasCastSection = directorWriterMembers.isNotEmpty() || normalCastMembers.isNotEmpty()
+    var castRevealedForCurrentVisit by remember(meta.id, hideUnwatchedCast) { mutableStateOf(false) }
+    var revealCastFocusToken by remember(meta.id, hideUnwatchedCast) { mutableIntStateOf(0) }
+    val isTitleWatched = remember(meta, isMovieWatched, isSeriesWatched, watchedEpisodes, episodeProgressMap) {
+        isTitleFullyWatched(
+            meta = meta,
+            isMovieWatched = isMovieWatched,
+            watchedEpisodes = watchedEpisodes,
+            episodeProgressMap = episodeProgressMap,
+            isSeriesWatched = isSeriesWatched
+        )
+    }
+    val shouldHideCastSection = shouldHideCast(
+        hideUnwatchedCast = hideUnwatchedCast,
+        isTitleWatched = isTitleWatched,
+        isCastRevealed = castRevealedForCurrentVisit
+    )
     val hasMoreLikeThisSection = moreLikeThis.isNotEmpty()
     val hasTrailerSection = remember(meta.trailers) { meta.trailers.any { !it.ytId.isNullOrBlank() } }
     val showEpisodeImdbRatings = detailImdbRatingsVisibility.showEpisodeRatings
@@ -2755,71 +2775,48 @@ private fun MetaDetailsContent(
                 }
             }
             if (showEpisodesRow) {
-                item(key = "episodes_$selectedSeason", contentType = "episodes") {
-                    val visibleEpisodeRestoreId = if (pendingRestoreType == RestoreTarget.EPISODE) {
-                        resolveVisibleEpisodeRestoreId(
-                            requestedId = pendingRestoreEpisodeId,
-                            episodesForSeason = episodesForSeason,
-                            nextVideoId = nextToWatch?.nextVideoId
-                        )
-                    } else {
-                        null
-                    }
-                    Box(
-                        modifier = Modifier
-                            .onSizeChanged { episodesRowHeightPx = it.height }
-                            .bringIntoViewResponder(episodeRowStayVerticalResponder)
-                            .onPreviewKeyEvent { event ->
-                                val native = event.nativeKeyEvent
-                                !showSeasonTabs &&
-                                    native.keyCode == KeyEvent.KEYCODE_DPAD_UP &&
-                                    native.action == KeyEvent.ACTION_DOWN &&
-                                    native.repeatCount == 0 &&
-                                    focusHeroFromOffscreen()
-                            }
-                    ) {
-                        EpisodesRow(
-                            episodes = episodesForSeason,
-                            episodeProgressMap = episodeProgressMap,
-                            episodeRatings = visibleEpisodeImdbRatings,
-                            watchedEpisodes = watchedEpisodes,
-                            rewatchedEpisodes = rewatchEpisodes,
-                            episodeWatchedPendingKeys = episodeWatchedPendingKeys,
-                            blurUnwatchedEpisodes = blurUnwatchedEpisodes,
-                            hideUnwatchedEpisodesDescription = hideUnwatchedEpisodesDescription,
-                            episodeOptionsOverlayStyle = episodeOptionsOverlayStyle,
-                            posterCardCornerRadiusDp = posterCardCornerRadiusDp,
-                            onEpisodeClick = episodeClick,
-                            canPlayEpisode = canPlayEpisode,
-                            onEpisodeManualPlayClick = episodeManualClick,
-                            onEpisodeStartFromBeginningClick = { video ->
-                                if (canPlayEpisode(video)) markEpisodeRestore(video.id)
-                                onEpisodeStartFromBeginningClick(video)
-                            },
-                            showManualPlayOption = showManualPlayOption,
-                            onToggleEpisodeWatched = onToggleEpisodeWatched,
-                            onMarkEpisodeRewatched = onMarkEpisodeRewatched,
-                            onUnmarkEpisodeRewatched = onUnmarkEpisodeRewatched,
-                            onMarkSeasonWatched = onMarkSeasonWatched,
-                            onMarkSeasonUnwatched = onMarkSeasonUnwatched,
-                            isSeasonFullyWatched = isSeasonFullyWatched(selectedSeason),
-                            selectedSeason = selectedSeason,
-                            onOpenEpisodeComments = episodeCommentsClick,
-                            showOpenEpisodeComments = shouldShowCommentsSection,
-                            onMarkPreviousEpisodesWatched = onMarkPreviousEpisodesWatched,
-                            upFocusRequester = if (showSeasonTabs) selectedSeasonFocusRequester else heroPlayFocusRequester,
-                            downFocusRequester = episodesDownFocusRequester,
-                            episodeFocusRequesters = seasonEpisodeFocusRequesters,
-                            restoreEpisodeId = visibleEpisodeRestoreId,
-                            restoreFocusToken = if (pendingRestoreType == RestoreTarget.EPISODE) restoreFocusToken else 0,
-                            onRestoreFocusHandled = {
-                                val isStaleEpisodeRestore =
-                                    pendingRestoreType == RestoreTarget.EPISODE &&
-                                        pendingRestoreEpisodeId != null &&
-                                        visibleEpisodeRestoreId != null &&
-                                        pendingRestoreEpisodeId != visibleEpisodeRestoreId
-                                if (!isStaleEpisodeRestore) {
-                                    clearPendingRestore()
+                item(key = "episodes", contentType = "episodes") {
+                    val seasonOrder = remember(seasons) { seasonTabOrder(seasons) }
+                    AnimatedContent(
+                        targetState = SeasonEpisodes(selectedSeason, episodesForSeason),
+                        contentKey = { it.season },
+                        transitionSpec = {
+                            val from = seasonOrder.indexOf(initialState.season)
+                            val to = seasonOrder.indexOf(targetState.season)
+                            val direction = if (to >= from) 1 else -1
+                            val enter = slideInHorizontally(NuvioMotion.mediumTween()) { width -> direction * width / 4 } +
+                                fadeIn(NuvioMotion.mediumTween())
+                            val exit = slideOutHorizontally(NuvioMotion.mediumTween()) { width -> -direction * width / 4 } +
+                                fadeOut(NuvioMotion.focusTween())
+                            enter togetherWith exit using SizeTransform(clip = false)
+                        },
+                        label = "seasonEpisodesSwitch"
+                    ) { rowState ->
+                        // The outgoing season's row stays composed while it animates out; keep it out of
+                        // focus, restore and scroll handling so it can't act on the new season's state.
+                        val isCurrentRow = rowState.season == selectedSeason
+                        val rowSeason = rowState.season
+                        val rowEpisodes = rowState.episodes
+                        val visibleEpisodeRestoreId = if (isCurrentRow && pendingRestoreType == RestoreTarget.EPISODE) {
+                            resolveVisibleEpisodeRestoreId(
+                                requestedId = pendingRestoreEpisodeId,
+                                episodesForSeason = rowEpisodes,
+                                nextVideoId = nextToWatch?.nextVideoId
+                            )
+                        } else {
+                            null
+                        }
+                        Box(
+                            modifier = Modifier
+                                .onSizeChanged { episodesRowHeightPx = it.height }
+                                .bringIntoViewResponder(episodeRowStayVerticalResponder)
+                                .onPreviewKeyEvent { event ->
+                                    val native = event.nativeKeyEvent
+                                    !showSeasonTabs &&
+                                        native.keyCode == KeyEvent.KEYCODE_DPAD_UP &&
+                                        native.action == KeyEvent.ACTION_DOWN &&
+                                        native.repeatCount == 0 &&
+                                        focusHeroFromOffscreen()
                                 }
                         ) {
                             EpisodesRow(
@@ -2830,6 +2827,7 @@ private fun MetaDetailsContent(
                                 rewatchedEpisodes = rewatchEpisodes,
                                 episodeWatchedPendingKeys = episodeWatchedPendingKeys,
                                 blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                                hideUnwatchedEpisodesDescription = hideUnwatchedEpisodesDescription,
                                 episodeOptionsOverlayStyle = episodeOptionsOverlayStyle,
                                 posterCardCornerRadiusDp = posterCardCornerRadiusDp,
                                 onEpisodeClick = episodeClick,
@@ -2988,6 +2986,15 @@ private fun MetaDetailsContent(
                                         restorePinnedDetailPageIfNudge()
                                     },
                                     windowResetKey = meta.id,
+                                    hideCast = shouldHideCastSection,
+                                    revealFocusToken = revealCastFocusToken,
+                                    onShowCastClick = {
+                                        castRevealedForCurrentVisit = true
+                                        revealCastFocusToken += 1
+                                    },
+                                    onShowCastFocused = {
+                                        restorePinnedDetailPageIfNudge()
+                                    },
                                     onCastMemberClick = { member ->
                                         member.tmdbId?.let { id ->
                                             markCastMemberRestore(id)

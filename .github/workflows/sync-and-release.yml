@@ -168,10 +168,12 @@ jobs:
           fi
 
           cat > release-notes.md <<EOF
-          ## NuvioTV ${RELEASE_TAG} (with Hide Unwatched Episode Description)
+          ## NuvioTV ${RELEASE_TAG} (with Spoiler Protection)
 
           - Synced with official \`NuvioMedia/NuvioTV\` \`${RELEASE_TAG}\`
           - Includes **Hide Unwatched Episode Description** toggle across Detail, Player, and Modern Home views (\`Description was hidden to prevent spoilers\`)
+          - Includes **Hide Unwatched Cast** toggle across Detail (with temporary **Show Cast** button) and Player Pause Overlay, automatically revealed when a movie or series is marked watched
+          - Organizes **Blur Unwatched Episodes**, **Hide Unwatched Episode Description**, **Hide Unwatched Cast**, and **Episode Ratings** under a dedicated **Spoilers** section in Detail Page settings
           EOF
 
           # Ensure the tag on origin points to the latest merged HEAD of this fork

@@ -8,6 +8,7 @@ import com.nuvio.tv.ui.util.contentTextDirection
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +31,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewResponder
 import androidx.compose.foundation.relocation.bringIntoViewResponder
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -66,13 +72,51 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import androidx.tv.material3.Border
+import androidx.tv.material3.Button
+import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.nuvio.tv.domain.model.Meta
 import com.nuvio.tv.domain.model.MetaCastMember
 import com.nuvio.tv.core.util.firstGraphemeOrNull
+import com.nuvio.tv.domain.model.WatchProgress
+import com.nuvio.tv.domain.model.isWatchedAsOneItem
+
+internal fun isTitleFullyWatched(
+    meta: Meta,
+    isMovieWatched: Boolean,
+    watchedEpisodes: Set<Pair<Int, Int>>,
+    episodeProgressMap: Map<Pair<Int, Int>, WatchProgress>,
+    isSeriesWatched: Boolean = false
+): Boolean {
+    if (meta.isWatchedAsOneItem() || meta.videos.isEmpty()) return isMovieWatched
+    if (isSeriesWatched) return true
+    val watchable = meta.watchableEpisodes()
+    if (watchable.isEmpty()) return isMovieWatched
+    val hasAnyReleaseDates = watchable.any { !it.released.isNullOrBlank() }
+    val effectiveEpisodes = if (hasAnyReleaseDates) {
+        watchable.filterNot { it.released.isNullOrBlank() && it.available != true }
+            .ifEmpty { watchable }
+    } else {
+        watchable
+    }
+    return effectiveEpisodes.all { video ->
+        val season = video.season ?: return@all false
+        val episode = video.episode ?: return@all false
+        val key = season to episode
+        (key in watchedEpisodes) || (episodeProgressMap[key]?.isCompleted() == true)
+    }
+}
+
+internal fun shouldHideCast(
+    hideUnwatchedCast: Boolean,
+    isTitleWatched: Boolean,
+    isCastRevealed: Boolean
+): Boolean = hideUnwatchedCast && !isTitleWatched && !isCastRevealed
 
 @OptIn(ExperimentalTvMaterial3Api::class, ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -93,7 +137,11 @@ fun CastSection(
     onRestoreFocusHandled: () -> Unit = {},
     onCastMemberFocused: (MetaCastMember) -> Unit = {},
     onCastMemberClick: (MetaCastMember) -> Unit = {},
-    windowResetKey: String? = null
+    windowResetKey: String? = null,
+    hideCast: Boolean = false,
+    revealFocusToken: Int = 0,
+    onShowCastClick: () -> Unit = {},
+    onShowCastFocused: () -> Unit = {}
 ) {
     if (cast.isEmpty() && leadingCast.isEmpty()) return
 
@@ -105,6 +153,7 @@ fun CastSection(
     )
 
     val firstItemFocusRequester = remember { FocusRequester() }
+    val showCastButtonFocusRequester = remember { FocusRequester() }
     val itemFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
     var restoreTargetRequester by remember { mutableStateOf(firstItemFocusRequester) }
     val lastFocusedRequester = remember(lastFocusedPersonKey, leadingCast, cast) {
@@ -198,6 +247,12 @@ fun CastSection(
         holdEnterRowScrollSuppress = false
     }
 
+    LaunchedEffect(hideCast, revealFocusToken) {
+        if (!hideCast && revealFocusToken > 0) {
+            firstItemFocusRequester.requestFocusAfterFrames()
+        }
+    }
+
     val itemWidth = 150.dp
     val cardSize = 100.dp
     val hasTitle = title.isNotBlank()
@@ -237,7 +292,75 @@ fun CastSection(
             Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
         }
 
-        LazyRow(
+        if (hideCast) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = NuvioTheme.spacing.xxxl, vertical = 12.dp)
+                    .clip(RoundedCornerShape(NuvioTheme.radii.lg))
+                    .background(NuvioTheme.colors.BackgroundCard.copy(alpha = 0.72f))
+                    .border(
+                        width = 1.dp,
+                        color = NuvioTheme.colors.SurfaceVariant.copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(NuvioTheme.radii.lg)
+                    )
+                    .padding(horizontal = NuvioTheme.spacing.xl, vertical = NuvioTheme.spacing.lg)
+                    .then(if (sectionFocusRequester != null) Modifier.focusRequester(sectionFocusRequester) else Modifier)
+                    .focusRestorer { showCastButtonFocusRequester }
+                    .focusGroup(),
+                horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Default.VisibilityOff,
+                    contentDescription = null,
+                    tint = NuvioTheme.colors.TextSecondary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = stringResource(R.string.cast_hidden_spoiler),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = NuvioTheme.colors.TextSecondary,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = onShowCastClick,
+                    modifier = Modifier
+                        .focusRequester(showCastButtonFocusRequester)
+                        .then(itemFocusPropertiesModifier)
+                        .onFocusChanged { state ->
+                            if (state.isFocused) {
+                                onShowCastFocused()
+                            }
+                        },
+                    colors = ButtonDefaults.colors(
+                        containerColor = NuvioTheme.colors.SurfaceVariant,
+                        contentColor = NuvioTheme.colors.TextPrimary,
+                        focusedContainerColor = NuvioTheme.colors.FocusBackground,
+                        focusedContentColor = NuvioTheme.colors.TextPrimary
+                    ),
+                    border = ButtonDefaults.border(
+                        focusedBorder = Border(
+                            border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
+                            shape = RoundedCornerShape(NuvioTheme.radii.full)
+                        )
+                    ),
+                    shape = ButtonDefaults.shape(shape = RoundedCornerShape(NuvioTheme.radii.full))
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Visibility,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(NuvioTheme.spacing.sm))
+                    Text(
+                        text = stringResource(R.string.action_show_cast),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+        } else {
+            LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (sectionFocusRequester != null) Modifier.focusRequester(sectionFocusRequester) else Modifier)
@@ -349,6 +472,7 @@ fun CastSection(
                         onClick = { onCastMemberClick(member) }
                     )
                 }
+            }
             }
         }
     }

@@ -44,6 +44,7 @@ internal fun LayoutDetailPageSection(
         checked = uiState.detailSeasonPostersEnabled,
         onToggle = { onEvent(LayoutSettingsEvent.SetDetailSeasonPostersEnabled(!uiState.detailSeasonPostersEnabled)) }
     )
+    SettingsSectionLabel(text = stringResource(R.string.layout_detail_group_spoilers))
     SettingsToggleRow(
         title = stringResource(R.string.layout_blur_unwatched),
         subtitle = stringResource(R.string.layout_blur_unwatched_sub),
@@ -57,6 +58,12 @@ internal fun LayoutDetailPageSection(
         onToggle = {
             onEvent(LayoutSettingsEvent.SetHideUnwatchedEpisodesDescription(!uiState.hideUnwatchedEpisodesDescription))
         }
+    )
+    SettingsToggleRow(
+        title = stringResource(R.string.layout_hide_unwatched_cast),
+        subtitle = stringResource(R.string.layout_hide_unwatched_cast_sub),
+        checked = uiState.hideUnwatchedCast,
+        onToggle = { onEvent(LayoutSettingsEvent.SetHideUnwatchedCast(!uiState.hideUnwatchedCast)) }
     )
     SettingsActionRow(
         title = stringResource(R.string.layout_episode_ratings),

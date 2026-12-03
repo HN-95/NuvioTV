@@ -167,6 +167,7 @@ import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.domain.model.StreamBadge
 import com.nuvio.tv.domain.model.Subtitle
 import com.nuvio.tv.domain.model.WatchProgress
+import com.nuvio.tv.domain.model.watchableEpisodes
 import com.nuvio.tv.ui.components.LoadingIndicator
 import android.text.format.DateFormat
 import com.nuvio.tv.ui.util.rememberRawSvgPainter
@@ -1411,6 +1412,32 @@ fun PlayerScreen(
             uiState.currentSeason != null &&
             uiState.currentEpisode != null &&
             !isCurrentEpisodeWatched
+        val isPlayerSeries = uiState.contentType.equals("series", ignoreCase = true) ||
+            uiState.contentType.equals("tv", ignoreCase = true) ||
+            (uiState.currentSeason != null && uiState.currentEpisode != null)
+        val isPlayerTitleWatched = if (isPlayerSeries) {
+            if (uiState.isSeriesWatched) {
+                true
+            } else {
+                val watchable = uiState.episodesAll.watchableEpisodes()
+                val hasAnyReleaseDates = watchable.any { !it.released.isNullOrBlank() }
+                val effectiveEpisodes = if (hasAnyReleaseDates) {
+                    watchable.filterNot { it.released.isNullOrBlank() && it.available != true }
+                        .ifEmpty { watchable }
+                } else {
+                    watchable
+                }
+                effectiveEpisodes.isNotEmpty() && effectiveEpisodes.all { video ->
+                    val season = video.season ?: return@all false
+                    val episode = video.episode ?: return@all false
+                    val key = season to episode
+                    key in uiState.watchedEpisodeKeys || uiState.episodeWatchProgressMap[key]?.isCompleted() == true
+                }
+            }
+        } else {
+            uiState.isMovieWatched
+        }
+        val shouldHidePauseCast = uiState.hideUnwatchedCast && !isPlayerTitleWatched
 
         PauseOverlay(
             visible = uiState.showPauseOverlay && uiState.error == null &&
@@ -1429,6 +1456,7 @@ fun PlayerScreen(
                 uiState.description
             },
             cast = uiState.castMembers,
+            hideCast = shouldHidePauseCast,
             showClock = !uiState.isLive,
             modifier = Modifier
                 .fillMaxSize()

@@ -189,6 +189,7 @@ class MetaDetailsViewModel @Inject constructor(
      *  updated to [Meta.id] once meta loads (typically an IMDB ID like "tt0396375").
      *  This ensures progress is read from the same key it was written under. */
     private val _effectiveContentId = MutableStateFlow(itemId)
+    private var watchedEpisodesLoadedForId: String? = null
     private val _optimisticMarks = mutableSetOf<Pair<Int, Int>>()
     private val _optimisticUnmarks = mutableSetOf<Pair<Int, Int>>()
 
@@ -203,10 +204,12 @@ class MetaDetailsViewModel @Inject constructor(
         observeMovieResumeProgress()
         observeWatchedEpisodes()
         observeMovieWatched()
+        observeSeriesWatched()
         observeRelatedWatchedStatus()
         observeBlurUnwatchedEpisodes()
         observeSeasonPostersEnabled()
         observeHideUnwatchedEpisodesDescription()
+        observeHideUnwatchedCast()
         observeEpisodeOptionsOverlayStyle()
         observeOverallRatingsVisibility()
         observeDetailImdbRatingsVisibility()
@@ -630,8 +633,16 @@ class MetaDetailsViewModel @Inject constructor(
         if (itemType.lowercase() == "movie") return
         viewModelScope.launch {
             _effectiveContentId.flatMapLatest { cid ->
+                val localWatchedFlow = if (itemId.isNotBlank() && itemId != cid) {
+                    combine(
+                        watchedItemsPreferences.getWatchedEpisodesForContent(cid),
+                        watchedItemsPreferences.getWatchedEpisodesForContent(itemId)
+                    ) { primary, alt -> primary + alt }
+                } else {
+                    watchedItemsPreferences.getWatchedEpisodesForContent(cid)
+                }
                 combine(
-                    watchedItemsPreferences.getWatchedEpisodesForContent(cid),
+                    localWatchedFlow,
                     watchProgressRepository.getAllEpisodeProgress(cid),
                     _uiState.map { it.meta?.videos }.distinctUntilChanged(),
                 ) { localWatched, progressMap, videos ->
@@ -640,7 +651,7 @@ class MetaDetailsViewModel @Inject constructor(
                     // Remove optimistic unmarks — episodes the user just batch-unmarked
                     // that may still linger in localWatched/fromProgress briefly.
                     merged -= _optimisticUnmarks
-                    if (videos.isNullOrEmpty()) return@combine merged
+                    if (videos.isNullOrEmpty()) return@combine cid to (merged as Set<Pair<Int, Int>>)
                     for (video in videos) {
                         val s = video.season ?: continue
                         val e = video.episode ?: continue
@@ -655,11 +666,12 @@ class MetaDetailsViewModel @Inject constructor(
                         )
                         if (isWatched) merged += key else merged -= key
                     }
-                    merged as Set<Pair<Int, Int>>
+                    cid to (merged as Set<Pair<Int, Int>>)
                 }
             }
                 .distinctUntilChanged()
-                .collectLatest { watchedSet ->
+                .collectLatest { (loadedCid, watchedSet) ->
+                watchedEpisodesLoadedForId = loadedCid
                 _uiState.update { state ->
                     if (state.watchedEpisodes == watchedSet) {
                         state
@@ -682,21 +694,72 @@ class MetaDetailsViewModel @Inject constructor(
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private fun observeMovieWatched() {
-        if (isSeriesLikeType(itemType)) return
+        if (itemType.equals("series", ignoreCase = true) || itemType.equals("tv", ignoreCase = true)) return
         viewModelScope.launch {
-            _effectiveContentId.flatMapLatest { cid ->
-                _uiState.map { it.meta?.imdbId?.takeIf { id -> id != cid && id.isNotBlank() } }
+            kotlinx.coroutines.flow.combine(
+                _effectiveContentId,
+                _uiState.map { state -> Pair(state.meta?.id, state.meta?.imdbId) }
                     .distinctUntilChanged()
-                    .flatMapLatest { videoId ->
-                        watchProgressRepository.isWatched(cid, videoId = videoId)
-                    }
+            ) { cid, (metaId, imdbId) ->
+                val candidateIds = buildList {
+                    if (cid.isNotBlank()) add(cid)
+                    if (itemId.isNotBlank() && itemId !in this) add(itemId)
+                    metaId?.takeIf { it.isNotBlank() && it !in this }?.let(::add)
+                    imdbId?.takeIf { it.isNotBlank() && it !in this }?.let(::add)
+                }
+                val fallbackVideoId = imdbId?.takeIf { it != cid && it.isNotBlank() }
+                candidateIds to fallbackVideoId
             }
+                .distinctUntilChanged()
+                .flatMapLatest { (candidateIds, fallbackVideoId) ->
+                    if (candidateIds.isEmpty()) {
+                        kotlinx.coroutines.flow.flowOf(false)
+                    } else {
+                        kotlinx.coroutines.flow.combine(
+                            candidateIds.map { id ->
+                                watchProgressRepository.isWatched(
+                                    id,
+                                    videoId = fallbackVideoId?.takeIf { it != id }
+                                )
+                            }
+                        ) { flags -> flags.any { it } }
+                    }
+                }
                 .distinctUntilChanged()
                 .collectLatest { watched ->
                 _uiState.update { state ->
-                    if (state.isMovieWatched == watched) state else state.copy(isMovieWatched = watched)
+                    if (state.meta?.isSeriesWithWatchableEpisodes() == true || state.isMovieWatched == watched) {
+                        state
+                    } else {
+                        state.copy(isMovieWatched = watched)
+                    }
                 }
             }
+        }
+    }
+
+    private fun observeSeriesWatched() {
+        viewModelScope.launch {
+            kotlinx.coroutines.flow.combine(
+                watchedSeriesStateHolder.fullyWatchedSeriesIds,
+                _effectiveContentId,
+                _uiState.map { state -> Pair(state.meta?.id, state.meta?.imdbId) }
+                    .distinctUntilChanged()
+            ) { watchedSeriesIds, cid, (metaId, imdbId) ->
+                val candidateIds = buildSet {
+                    if (cid.isNotBlank()) add(cid)
+                    if (itemId.isNotBlank()) add(itemId)
+                    metaId?.takeIf { it.isNotBlank() }?.let(::add)
+                    imdbId?.takeIf { it.isNotBlank() }?.let(::add)
+                }
+                candidateIds.any { it in watchedSeriesIds }
+            }
+                .distinctUntilChanged()
+                .collectLatest { watched ->
+                    _uiState.update { state ->
+                        if (state.isSeriesWatched == watched) state else state.copy(isSeriesWatched = watched)
+                    }
+                }
         }
     }
 
@@ -734,6 +797,22 @@ class MetaDetailsViewModel @Inject constructor(
                             state
                         } else {
                             state.copy(hideUnwatchedEpisodesDescription = enabled)
+                        }
+                    }
+                }
+        }
+    }
+
+    private fun observeHideUnwatchedCast() {
+        viewModelScope.launch {
+            layoutPreferenceDataStore.hideUnwatchedCast
+                .distinctUntilChanged()
+                .collectLatest { enabled ->
+                    _uiState.update { state ->
+                        if (state.hideUnwatchedCast == enabled) {
+                            state
+                        } else {
+                            state.copy(hideUnwatchedCast = enabled)
                         }
                     }
                 }
@@ -1965,16 +2044,25 @@ class MetaDetailsViewModel @Inject constructor(
         val contentId = _effectiveContentId.value
         val meta = _uiState.value.meta ?: return
         val isSeries = meta.apiType.equals("series", ignoreCase = true) ||
-            meta.apiType.equals("tv", ignoreCase = true)
+            meta.apiType.equals("tv", ignoreCase = true) ||
+            meta.apiType.equals("anime", ignoreCase = true)
         if (!isSeries) return
 
         val episodes = meta.watchableEpisodes()
         if (episodes.isEmpty()) return
 
+        val hasAnyReleaseDates = episodes.any { !it.released.isNullOrBlank() }
+        val effectiveEpisodes = if (hasAnyReleaseDates) {
+            episodes.filterNot { it.released.isNullOrBlank() && it.available != true }
+                .ifEmpty { episodes }
+        } else {
+            episodes
+        }
+
         val watchedEpisodes = _uiState.value.watchedEpisodes
         val progressMap = _uiState.value.episodeProgressMap
 
-        val allWatched = episodes.all { video ->
+        val allWatched = effectiveEpisodes.all { video ->
             val key = video.season!! to video.episode!!
             key in watchedEpisodes || progressMap[key]?.isCompleted() == true
         }
@@ -1983,9 +2071,14 @@ class MetaDetailsViewModel @Inject constructor(
         val allIds = buildSet {
             add(contentId)
             meta.id.takeIf { it.isNotBlank() && it != contentId }?.let { add(it) }
+            meta.imdbId?.takeIf { it.isNotBlank() && it != contentId }?.let { add(it) }
             itemId.takeIf { it.isNotBlank() && it != contentId }?.let { add(it) }
         }
-        val updated = if (allWatched) current + allIds else current - allIds
+        val updated = when {
+            allWatched -> current + allIds
+            watchedEpisodesLoadedForId == contentId -> current - allIds
+            else -> current
+        }
         if (updated != current) {
             watchedSeriesStateHolder.updateWithValidation(updated, allIds)
         }
@@ -2676,7 +2769,11 @@ class MetaDetailsViewModel @Inject constructor(
             _uiState.update { it.copy(isMovieWatchedPending = true) }
             runCatching {
                 if (_uiState.value.isMovieWatched) {
-                    watchProgressRepository.removeFromHistory(_effectiveContentId.value, videoId = resolveFallbackVideoId())
+                    val fallbackVideoId = resolveFallbackVideoId()
+                    watchProgressRepository.removeFromHistory(_effectiveContentId.value, videoId = fallbackVideoId)
+                    if (itemId.isNotBlank() && itemId != _effectiveContentId.value) {
+                        watchProgressRepository.removeFromHistory(itemId, videoId = fallbackVideoId)
+                    }
                     showMessage(localizedContext.getString(R.string.detail_movie_marked_unwatched))
                 } else {
                     watchProgressRepository.markAsCompleted(buildCompletedMovieProgress(meta))

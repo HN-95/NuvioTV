@@ -62,6 +62,7 @@ data class MetaDetailsUiState(
     val removalConfirmations: List<TrackingMembershipRemovalConfirmation> = emptyList(),
     val isMovieWatched: Boolean = false,
     val isMovieWatchedPending: Boolean = false,
+    val isSeriesWatched: Boolean = false,
     val watchedEpisodes: Set<Pair<Int, Int>> = emptySet(),
     /**
      * The episodes the running rewatch of this item has covered, empty when no run is open. The
@@ -72,6 +73,7 @@ data class MetaDetailsUiState(
     val blurUnwatchedEpisodes: Boolean = false,
     val seasonPostersEnabled: Boolean = false,
     val hideUnwatchedEpisodesDescription: Boolean = false,
+    val hideUnwatchedCast: Boolean = false,
     val randomEpisodeEnabled: Boolean = false,
     val episodeShuffle: com.nuvio.tv.domain.model.EpisodeShuffleSettings = com.nuvio.tv.domain.model.EpisodeShuffleSettings(),
     val shufflePoolEmpty: Boolean = false,

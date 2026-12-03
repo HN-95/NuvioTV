@@ -74,6 +74,7 @@ data class LayoutSettingsUiState(
     val blurUnwatchedEpisodes: Boolean = false,
     val detailSeasonPostersEnabled: Boolean = false,
     val hideUnwatchedEpisodesDescription: Boolean = false,
+    val hideUnwatchedCast: Boolean = false,
     val randomEpisodeEnabled: Boolean = false,
     val episodeOptionsOverlayStyle: EpisodeOptionsOverlayStyle = EpisodeOptionsOverlayStyle.BLUR,
     val homeImdbRatingsVisibility: HomeImdbRatingsVisibility = HomeImdbRatingsVisibility.SHOW_ALL,
@@ -145,6 +146,7 @@ sealed class LayoutSettingsEvent {
     data class SetBlurUnwatchedEpisodes(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetDetailSeasonPostersEnabled(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetHideUnwatchedEpisodesDescription(val enabled: Boolean) : LayoutSettingsEvent()
+    data class SetHideUnwatchedCast(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetRandomEpisodeEnabled(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetEpisodeOptionsOverlayStyle(val style: EpisodeOptionsOverlayStyle) : LayoutSettingsEvent()
     data class SetHomeImdbRatingsVisibility(val visibility: HomeImdbRatingsVisibility) : LayoutSettingsEvent()
@@ -360,6 +362,11 @@ class LayoutSettingsViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            layoutPreferenceDataStore.hideUnwatchedCast.distinctUntilChanged().collectLatest { enabled ->
+                updateUiStateIfChanged { it.copy(hideUnwatchedCast = enabled) }
+            }
+        }
+        viewModelScope.launch {
             layoutPreferenceDataStore.randomEpisodeEnabled.distinctUntilChanged().collectLatest { enabled ->
                 updateUiStateIfChanged { it.copy(randomEpisodeEnabled = enabled) }
             }
@@ -527,6 +534,8 @@ class LayoutSettingsViewModel @Inject constructor(
             is LayoutSettingsEvent.SetDetailSeasonPostersEnabled -> setDetailSeasonPostersEnabled(event.enabled)
             is LayoutSettingsEvent.SetHideUnwatchedEpisodesDescription ->
                 setHideUnwatchedEpisodesDescription(event.enabled)
+            is LayoutSettingsEvent.SetHideUnwatchedCast ->
+                setHideUnwatchedCast(event.enabled)
             is LayoutSettingsEvent.SetRandomEpisodeEnabled -> setRandomEpisodeEnabled(event.enabled)
             is LayoutSettingsEvent.SetEpisodeOptionsOverlayStyle -> setEpisodeOptionsOverlayStyle(event.style)
             is LayoutSettingsEvent.SetHomeImdbRatingsVisibility -> setHomeImdbRatingsVisibility(event.visibility)
@@ -889,6 +898,13 @@ class LayoutSettingsViewModel @Inject constructor(
         if (_uiState.value.hideUnwatchedEpisodesDescription == enabled) return
         viewModelScope.launch {
             layoutPreferenceDataStore.setHideUnwatchedEpisodesDescription(enabled)
+        }
+    }
+
+    private fun setHideUnwatchedCast(enabled: Boolean) {
+        if (_uiState.value.hideUnwatchedCast == enabled) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setHideUnwatchedCast(enabled)
         }
     }
 

@@ -71,9 +71,18 @@ fun PauseOverlay(
     description: String?,
     cast: List<MetaCastMember>,
     modifier: Modifier = Modifier,
+    hideCast: Boolean = false,
     showClock: Boolean = true
 ) {
     var selectedCastMember by remember { mutableStateOf<MetaCastMember?>(null) }
+    var castRevealedForPause by remember { mutableStateOf(false) }
+
+    LaunchedEffect(visible, hideCast) {
+        if (!visible) {
+            selectedCastMember = null
+            castRevealedForPause = false
+        }
+    }
 
     PlayerOverlayScaffold(
         visible = visible,
@@ -113,6 +122,8 @@ fun PauseOverlay(
                     type = type,
                     description = description,
                     cast = cast,
+                    hideCast = hideCast && !castRevealedForPause,
+                    onShowCastClick = { castRevealedForPause = true },
                     onCastSelected = { selectedCastMember = it }
                 )
             }
@@ -157,6 +168,8 @@ private fun PauseMetadataView(
     type: String?,
     description: String?,
     cast: List<MetaCastMember>,
+    hideCast: Boolean,
+    onShowCastClick: () -> Unit,
     onCastSelected: (MetaCastMember) -> Unit
 ) {
     Column(
@@ -259,14 +272,44 @@ private fun PauseMetadataView(
 
                 Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
 
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    content = {
-                        items(cast.take(8)) { member ->
-                            CastChip(member = member, onClick = { onCastSelected(member) })
+                if (hideCast) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.cast_hidden_spoiler),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = NuvioTheme.colors.TextSecondary
+                        )
+                        Card(
+                            onClick = onShowCastClick,
+                            colors = CardDefaults.colors(
+                                containerColor = Color.White.copy(alpha = 0.12f),
+                                focusedContainerColor = Color.White.copy(alpha = 0.24f)
+                            ),
+                            shape = CardDefaults.shape(shape = RoundedCornerShape(NuvioTheme.radii.md))
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_show_cast),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
-                )
+                } else {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        content = {
+                            items(cast.take(8)) { member ->
+                                CastChip(member = member, onClick = { onCastSelected(member) })
+                            }
+                        }
+                    )
+                }
             }
         }
     }
