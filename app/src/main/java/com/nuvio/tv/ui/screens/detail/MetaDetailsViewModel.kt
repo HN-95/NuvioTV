@@ -1250,8 +1250,7 @@ class MetaDetailsViewModel @Inject constructor(
     }
 
     private fun NextToWatch.resolveForMeta(meta: Meta): NextToWatch? {
-        val isSeries = meta.apiType.equals("series", ignoreCase = true) ||
-            meta.apiType.equals("tv", ignoreCase = true)
+        val isSeries = isSeriesLikeType(meta.apiType)
         if (!isSeries) return copy(nextVideoId = meta.id)
 
         val matchingEpisode = if (nextSeason != null && nextEpisode != null) {
@@ -1651,7 +1650,7 @@ class MetaDetailsViewModel @Inject constructor(
     private fun loadEpisodeRatingsAsync(meta: Meta) {
         episodeRatingsJob?.cancel()
 
-        val isSeries = meta.type == ContentType.SERIES || meta.type == ContentType.TV || meta.apiType in listOf("series", "tv")
+        val isSeries = meta.type == ContentType.SERIES || meta.type == ContentType.TV || isSeriesLikeType(meta.apiType)
         if (!isSeries) {
             _uiState.update {
                 it.copy(
@@ -1769,7 +1768,7 @@ class MetaDetailsViewModel @Inject constructor(
             ?: tmdbService.ensureTmdbId(itemId, itemType, fallbackImdbId = meta.imdbId)
             ?: return meta
 
-        val isSeries = meta.apiType in listOf("series", "tv")
+        val isSeries = isSeriesLikeType(meta.apiType)
         val needsEpisodes = (settings.useEpisodes || settings.useSeasonPosters) && isSeries
 
         // Fetch main enrichment and episode enrichment in parallel.
@@ -1917,7 +1916,7 @@ class MetaDetailsViewModel @Inject constructor(
         val normalized = apiType?.trim()?.lowercase().orEmpty()
         return when (normalized) {
             "movie", "film" -> ContentType.MOVIE
-            "series", "tv", "show", "tvshow" -> ContentType.SERIES
+            "series", "tv", "show", "tvshow", "anime" -> ContentType.SERIES
             else -> null
         }
     }
@@ -2094,8 +2093,7 @@ class MetaDetailsViewModel @Inject constructor(
         val meta = _uiState.value.meta ?: return
         val progressMap = _uiState.value.episodeProgressMap
         val watchedEpisodes = _uiState.value.watchedEpisodes
-        val isSeries = meta.apiType.equals("series", ignoreCase = true) ||
-            meta.apiType.equals("tv", ignoreCase = true)
+        val isSeries = isSeriesLikeType(meta.apiType)
 
         // Don't override an existing nextToWatch with a computation from empty progress data.
         // The inline computation in applyMetaWithEnrichment reads directly from the repo
@@ -2143,7 +2141,7 @@ class MetaDetailsViewModel @Inject constructor(
         progressMap: Map<Pair<Int, Int>, WatchProgress> = emptyMap(),
         watchedEpisodes: Set<Pair<Int, Int>> = emptySet()
     ): NextToWatch {
-        val isSeries = meta.apiType in listOf("series", "tv")
+        val isSeries = isSeriesLikeType(meta.apiType)
 
         if (!isSeries) {
             val progress = watchProgressRepository.getProgress(_effectiveContentId.value).first()
