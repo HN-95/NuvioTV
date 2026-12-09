@@ -385,6 +385,7 @@ data class PlayerSettings(
     // Display settings
     val frameRateMatchingMode: FrameRateMatchingMode = FrameRateMatchingMode.OFF,
     val resolutionMatchingEnabled: Boolean = false,
+    val hdrFormatOverlayEnabled: Boolean = true,
     // Stream selection settings
     val streamAutoPlayMode: StreamAutoPlayMode = StreamAutoPlayMode.MANUAL,
     val streamAutoPlaySource: StreamAutoPlaySource = StreamAutoPlaySource.ALL_SOURCES,
@@ -738,6 +739,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val frameRateMatchingKey = booleanPreferencesKey("frame_rate_matching")
     private val frameRateMatchingModeKey = stringPreferencesKey("frame_rate_matching_mode")
     private val resolutionMatchingEnabledKey = booleanPreferencesKey("resolution_matching_enabled")
+    private val hdrFormatOverlayEnabledKey = booleanPreferencesKey("hdr_format_overlay_enabled")
     private val streamAutoPlayModeKey = stringPreferencesKey("stream_auto_play_mode")
     private val streamAutoPlaySourceKey = stringPreferencesKey("stream_auto_play_source")
     private val streamAutoPlaySelectedAddonsKey = stringSetPreferencesKey("stream_auto_play_selected_addons")
@@ -1159,6 +1161,7 @@ class PlayerSettingsDataStore @Inject constructor(
                     runCatching { FrameRateMatchingMode.valueOf(it) }.getOrNull()
                 } ?: if (prefs[frameRateMatchingKey] == true) FrameRateMatchingMode.START_STOP else FrameRateMatchingMode.OFF,
                 resolutionMatchingEnabled = prefs[resolutionMatchingEnabledKey] ?: false,
+                hdrFormatOverlayEnabled = prefs[hdrFormatOverlayEnabledKey] ?: true,
                 streamAutoPlayMode = prefs[streamAutoPlayModeKey]?.let {
                     runCatching { StreamAutoPlayMode.valueOf(it) }.getOrDefault(StreamAutoPlayMode.MANUAL)
                 } ?: StreamAutoPlayMode.MANUAL,
@@ -1551,6 +1554,12 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setResolutionMatchingEnabled(enabled: Boolean) {
         store().edit { prefs ->
             prefs[resolutionMatchingEnabledKey] = enabled
+        }
+    }
+
+    suspend fun setHdrFormatOverlayEnabled(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[hdrFormatOverlayEnabledKey] = enabled
         }
     }
 

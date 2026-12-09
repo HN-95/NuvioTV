@@ -600,6 +600,23 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
         return gamma == "pq" || gamma == "hlg"
     }
 
+    /**
+     * Reads MPV's actual HDR display-output state: (target-colorspace-hint, output gamma).
+     */
+    fun readMpvHdrOutputState(): Pair<String?, String?> {
+        if (!initialized) return null to null
+        val hint = runCatching { mpv.getPropertyString("target-colorspace-hint") }.getOrNull()
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+        val outGamma = runCatching { mpv.getPropertyString("video-target-params/gamma") }.getOrNull()
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?: runCatching { mpv.getPropertyString("video-out-params/gamma") }.getOrNull()
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+        return hint to outGamma
+    }
+
     internal fun subtitleTextMetrics(style: SubtitleStyleSettings): SubtitleTextMetrics? {
         if (!initialized || width <= 0 || height <= 0 || isAssOrSsaSubtitleSelectedNow()) return null
         val fontSize = mpv.getPropertyDouble("sub-font-size") ?: return null

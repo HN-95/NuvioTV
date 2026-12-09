@@ -558,6 +558,7 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             val wasEnabled = skipIntroEnabled
             skipIntroEnabled = settings.skipIntroEnabled
             parentalGuideEnabled = settings.parentalGuideEnabled
+            hdrFormatOverlayEnabled = settings.hdrFormatOverlayEnabled
             autoSkipSegmentTypes = settings.autoSkipSegmentTypes
             playerSettingsInitialized = true
 

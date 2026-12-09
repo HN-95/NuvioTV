@@ -98,6 +98,13 @@ internal fun PlaybackVideoSection(
         onDisableResolutionOnly = { onUpdate { setResolutionMatchingEnabled(false) } },
         focusAfterDisable = frameRateFocusRequester
     )
+    SettingsToggleRow(
+        title = stringResource(R.string.playback_hdr_format_overlay),
+        subtitle = stringResource(R.string.playback_hdr_format_overlay_sub),
+        checked = settings.hdrFormatOverlayEnabled,
+        onToggle = { onUpdate { setHdrFormatOverlayEnabled(!settings.hdrFormatOverlayEnabled) } },
+        enabled = enabled
+    )
 
     if (settings.usesExoPlayerEngine) {
         val dv81Conversion = settings.dv7HandlingMode == Dv7HandlingMode.DV81_LIBDOVI

@@ -411,6 +411,7 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                                         "host=${currentStreamUrl.safePlaybackEventsHost()}"
                                 )
                                 finishLoadingDiagnostics("mpv_first_frame_ready")
+                                maybeShowMpvHdrFormatOverlay(view)
                                 if (_uiState.value.postPlayDismissedForCurrentEpisode) {
                                     _uiState.update { it.copy(postPlayDismissedForCurrentEpisode = false) }
                                 }

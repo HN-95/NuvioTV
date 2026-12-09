@@ -466,7 +466,8 @@ data class DisplayModeInfo(
     val width: Int,
     val height: Int,
     val refreshRate: Float,
-    val statusMessage: String? = null
+    val statusMessage: String? = null,
+    val hdrFormat: String? = null
 )
 
 enum class FrameRateSource {

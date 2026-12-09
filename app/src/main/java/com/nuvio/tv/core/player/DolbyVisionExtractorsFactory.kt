@@ -19,6 +19,7 @@ import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import com.nuvio.tv.core.player.dvmkv.MatroskaExtractor as DvMatroskaExtractor
 import java.io.EOFException
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -55,7 +56,8 @@ internal class DolbyVisionExtractorsFactory(
     private val inspectSampleRpu: (sample: ByteArray, sampleLen: Int, nalFormat: Int, nalLengthFieldLength: Int) -> DolbyVisionRpuMetadata? = DoviBridge::inspectRpuInVideoSample,
     private val onRpuMetadataDetected: (DolbyVisionRpuMetadata) -> Unit = { metadata ->
         DolbyVisionConversionStats.recordRpuMetadata(metadata, statsGeneration)
-    }
+    },
+    private val detectHdr10Plus: Boolean = false
 ) : ExtractorsFactory {
 
     override fun createExtractors(): Array<Extractor> =
@@ -94,9 +96,9 @@ internal class DolbyVisionExtractorsFactory(
         val transformRequested = config.active || stripDvRpu || stripHdr10PlusSei || zeroDoviLevel5
         val nalFormat = nalFormatFor(extractor) ?: return extractor
         // Stock Media3 TsExtractor (H265Reader) never emits Dolby Vision format/codecs and
-        // delivers sampleData before format(), so only wrap MP4/fMP4 for inspection-only.
+        // delivers sampleData before format(), so only wrap MP4/fMP4 for RPU inspection-only.
         val supportsInspectionOnly = nalFormat == NalFormat.LENGTH_DELIMITED
-        if (!transformRequested && !(inspectDolbyVisionRpu && supportsInspectionOnly)) {
+        if (!transformRequested && !(inspectDolbyVisionRpu && supportsInspectionOnly) && !detectHdr10Plus) {
             return extractor
         }
         return DolbyVisionExtractor(
@@ -109,7 +111,8 @@ internal class DolbyVisionExtractorsFactory(
             inspectDolbyVisionRpu = inspectDolbyVisionRpu && supportsInspectionOnly,
             statsGeneration = statsGeneration,
             inspectSampleRpu = inspectSampleRpu,
-            onRpuMetadataDetected = onRpuMetadataDetected
+            onRpuMetadataDetected = onRpuMetadataDetected,
+            detectHdr10Plus = detectHdr10Plus
         )
     }
 
@@ -208,6 +211,25 @@ internal object DolbyVisionConversionStats {
 }
 
 /**
+ * Per-playback flag set when leading HEVC/AV1 video samples carry HDR10+ ITU-T T.35
+ * dynamic metadata (SEI payload type 4 / AV1 metadata OBU type 4). Reset per playback
+ * alongside [DolbyVisionConversionStats].
+ */
+internal object Hdr10PlusDetectionStats {
+    private val detected = AtomicBoolean(false)
+
+    fun reset() {
+        detected.set(false)
+    }
+
+    fun markDetected() {
+        detected.set(true)
+    }
+
+    fun isDetected(): Boolean = detected.get()
+}
+
+/**
  * Drives the per-stream conversion decision. Mirrors the auto-pick used by the
  * extractor hook installer: profile-7 default = mode 1 (ToMel); profile-7 with
  * preserve-mapping = mode 5 (8.1 preserve); profile 5 = mode 3; a [forcedMode]
@@ -267,7 +289,8 @@ private class DolbyVisionExtractor(
     private val inspectDolbyVisionRpu: Boolean = false,
     private val statsGeneration: Long? = null,
     private val inspectSampleRpu: (sample: ByteArray, sampleLen: Int, nalFormat: Int, nalLengthFieldLength: Int) -> DolbyVisionRpuMetadata?,
-    private val onRpuMetadataDetected: (DolbyVisionRpuMetadata) -> Unit
+    private val onRpuMetadataDetected: (DolbyVisionRpuMetadata) -> Unit,
+    private val detectHdr10Plus: Boolean = false
 ) : Extractor {
 
     private var extractorOutput: DolbyVisionExtractorOutput? = null
@@ -283,7 +306,8 @@ private class DolbyVisionExtractor(
             inspectDolbyVisionRpu = inspectDolbyVisionRpu,
             statsGeneration = statsGeneration,
             inspectSampleRpu = inspectSampleRpu,
-            onRpuMetadataDetected = onRpuMetadataDetected
+            onRpuMetadataDetected = onRpuMetadataDetected,
+            detectHdr10Plus = detectHdr10Plus
         )
         extractorOutput = wrapped
         delegate.init(wrapped)
@@ -320,7 +344,8 @@ private class DolbyVisionExtractorOutput(
     private val inspectDolbyVisionRpu: Boolean = false,
     private val statsGeneration: Long? = null,
     private val inspectSampleRpu: (sample: ByteArray, sampleLen: Int, nalFormat: Int, nalLengthFieldLength: Int) -> DolbyVisionRpuMetadata?,
-    private val onRpuMetadataDetected: (DolbyVisionRpuMetadata) -> Unit
+    private val onRpuMetadataDetected: (DolbyVisionRpuMetadata) -> Unit,
+    private val detectHdr10Plus: Boolean = false
 ) : ExtractorOutput {
 
     private val videoTracks = mutableListOf<NativeOptimizedVideoTrackOutput>()
@@ -338,7 +363,8 @@ private class DolbyVisionExtractorOutput(
                 inspectDolbyVisionRpu = inspectDolbyVisionRpu,
                 statsGeneration = statsGeneration,
                 inspectSampleRpu = inspectSampleRpu,
-                onRpuMetadataDetected = onRpuMetadataDetected
+                onRpuMetadataDetected = onRpuMetadataDetected,
+                detectHdr10Plus = detectHdr10Plus
             ).also { videoTracks += it }
         } else {
             track
@@ -365,7 +391,8 @@ private class NativeOptimizedVideoTrackOutput(
     private val inspectDolbyVisionRpu: Boolean = false,
     private val statsGeneration: Long? = null,
     private val inspectSampleRpu: (sample: ByteArray, sampleLen: Int, nalFormat: Int, nalLengthFieldLength: Int) -> DolbyVisionRpuMetadata?,
-    private val onRpuMetadataDetected: (DolbyVisionRpuMetadata) -> Unit
+    private val onRpuMetadataDetected: (DolbyVisionRpuMetadata) -> Unit,
+    private val detectHdr10Plus: Boolean = false
 ) : TrackOutput {
 
     private var pendingBuf = ByteArray(0)
@@ -385,6 +412,8 @@ private class NativeOptimizedVideoTrackOutput(
     private var detectedRpuMetadata: DolbyVisionRpuMetadata? = null
     private var rpuInspectSamplesChecked = 0
     private var melSamplesSeen = 0
+    private var isAv1Track = false
+    private var hdr10PlusSniffSamplesRemaining = 0
     private var profile: Int? = null
     private var codecs: String? = null
     private var nalLengthFieldLength = 4
@@ -522,8 +551,43 @@ private class NativeOptimizedVideoTrackOutput(
             rpuInspectSamplesChecked < RPU_INSPECT_SAMPLE_LIMIT
         observeLen = 0
         observeOverflow = false
+        isAv1Track = format.sampleMimeType.equals(MimeTypes.VIDEO_AV1, ignoreCase = true) ||
+            lowerCodecs?.startsWith("av01.") == true ||
+            lowerCodecs?.startsWith("dav1.") == true
+        val isHevcFamily = isHevcDv ||
+            format.sampleMimeType.equals(MimeTypes.VIDEO_H265, ignoreCase = true) ||
+            lowerCodecs?.startsWith("hvc1.") == true ||
+            lowerCodecs?.startsWith("hev1.") == true
+        val isExplicitSdr = format.colorInfo?.colorTransfer == C.COLOR_TRANSFER_SDR
+        hdr10PlusSniffSamplesRemaining =
+            if (detectHdr10Plus && !stripHdr10PlusSei && !isExplicitSdr && (isHevcFamily || isAv1Track)) {
+                HDR10_PLUS_SNIFF_SAMPLE_LIMIT
+            } else {
+                0
+            }
         codecs = outFormat.codecs
         delegate.format(outFormat)
+    }
+
+    private fun shouldObserveSamples(): Boolean =
+        shouldInspectRpu || hdr10PlusSniffSamplesRemaining > 0
+
+    private fun sniffHdr10PlusInSample(sampleBuf: ByteArray, sampleEnd: Int) {
+        if (hdr10PlusSniffSamplesRemaining <= 0 || sampleEnd <= 0) return
+        hdr10PlusSniffSamplesRemaining--
+        val found = if (isAv1Track) {
+            Av1Hdr10PlusStripper.containsHdr10PlusObu(sampleBuf, sampleEnd)
+        } else {
+            HevcHdr10PlusStripper.containsHdr10PlusAnnexB(sampleBuf, sampleEnd) ||
+                (nalFormat == NalFormat.LENGTH_DELIMITED &&
+                    HevcHdr10PlusStripper.containsHdr10PlusLengthDelimited(
+                        sampleBuf, sampleEnd, nalLengthFieldLength
+                    ))
+        }
+        if (found) {
+            Hdr10PlusDetectionStats.markDetected()
+            hdr10PlusSniffSamplesRemaining = 0
+        }
     }
 
     @Throws(IOException::class)
@@ -534,7 +598,7 @@ private class NativeOptimizedVideoTrackOutput(
         sampleDataPart: Int
     ): Int {
         if (!shouldProcess) {
-            if (!shouldInspectRpu || sampleDataPart != TrackOutput.SAMPLE_DATA_PART_MAIN) {
+            if (!shouldObserveSamples() || sampleDataPart != TrackOutput.SAMPLE_DATA_PART_MAIN) {
                 return delegate.sampleData(input, length, allowEndOfInput, sampleDataPart)
             }
             // Side-observer mode: forward main sample bytes immediately untouched so CENC
@@ -575,7 +639,7 @@ private class NativeOptimizedVideoTrackOutput(
         sampleDataPart: Int
     ) {
         if (!shouldProcess) {
-            if (shouldInspectRpu && sampleDataPart == TrackOutput.SAMPLE_DATA_PART_MAIN && length > 0) {
+            if (shouldObserveSamples() && sampleDataPart == TrackOutput.SAMPLE_DATA_PART_MAIN && length > 0) {
                 val startPos = data.position
                 val available = (data.limit() - startPos).coerceAtLeast(0)
                 val toCopy = minOf(length, available)
@@ -604,12 +668,17 @@ private class NativeOptimizedVideoTrackOutput(
     ) {
         if (!shouldProcess) {
             delegate.sampleMetadata(timeUs, flags, size, offset, cryptoData)
-            if (shouldInspectRpu) {
+            if (shouldObserveSamples()) {
                 if (!observeOverflow && observeLen > 0) {
                     val carrySize = offset.coerceIn(0, observeLen)
                     val sampleEnd = observeLen - carrySize
-                    inspectObservedSample(observeBuf, sampleEnd)
-                    if (carrySize > 0 && shouldInspectRpu) {
+                    if (shouldInspectRpu) {
+                        inspectObservedSample(observeBuf, sampleEnd)
+                    }
+                    if (hdr10PlusSniffSamplesRemaining > 0) {
+                        sniffHdr10PlusInSample(observeBuf, sampleEnd)
+                    }
+                    if (carrySize > 0 && shouldObserveSamples()) {
                         System.arraycopy(observeBuf, sampleEnd, observeBuf, 0, carrySize)
                         observeLen = carrySize
                     } else {
@@ -618,12 +687,17 @@ private class NativeOptimizedVideoTrackOutput(
                 } else {
                     observeLen = 0
                     observeOverflow = false
-                    rpuInspectSamplesChecked++
-                    if (rpuInspectSamplesChecked >= RPU_INSPECT_SAMPLE_LIMIT) {
-                        shouldInspectRpu = false
+                    if (shouldInspectRpu) {
+                        rpuInspectSamplesChecked++
+                        if (rpuInspectSamplesChecked >= RPU_INSPECT_SAMPLE_LIMIT) {
+                            shouldInspectRpu = false
+                        }
+                    }
+                    if (hdr10PlusSniffSamplesRemaining > 0) {
+                        hdr10PlusSniffSamplesRemaining--
                     }
                 }
-                if (!shouldInspectRpu) {
+                if (!shouldObserveSamples()) {
                     releaseObserverBuffers()
                 }
             }
@@ -637,6 +711,10 @@ private class NativeOptimizedVideoTrackOutput(
 
         val carrySize = offset.coerceIn(0, pendingLen)
         val sampleEnd = pendingLen - carrySize
+
+        if (hdr10PlusSniffSamplesRemaining > 0 && sampleEnd > 0) {
+            sniffHdr10PlusInSample(pendingBuf, sampleEnd)
+        }
 
         val mode = if (converting) config.conversionMode(profile) else 1
         val formatVal = if (nalFormat == NalFormat.LENGTH_DELIMITED) 1 else 0
@@ -678,6 +756,7 @@ private class NativeOptimizedVideoTrackOutput(
         const val RPU_INSPECT_SAMPLE_LIMIT = 5
         const val MEL_CONFIRM_SAMPLE_LIMIT = 3
         const val MAX_OBSERVE_SAMPLE_BYTES = 4 * 1024 * 1024
+        const val HDR10_PLUS_SNIFF_SAMPLE_LIMIT = 16
         fun parseDvProfile(codecs: String?): Int? {
             if (codecs.isNullOrBlank()) return null
             val m = Regex("^(?:dvhe|dvav|dvh1|dva1)\\.(\\d+)\\.")

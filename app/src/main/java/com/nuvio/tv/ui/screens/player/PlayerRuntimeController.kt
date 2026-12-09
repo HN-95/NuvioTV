@@ -580,6 +580,11 @@ class PlayerRuntimeController(
     internal var skipChaptersComputedForDuration: Long = 0L
     internal var skipIntroEnabled: Boolean = true
     internal var parentalGuideEnabled: Boolean = false
+    internal var hdrFormatOverlayEnabled: Boolean = true
+    internal var hdrFormatOverlayShownForCurrentStream: Boolean = false
+    internal var currentStripHdr10PlusSei: Boolean = false
+    internal var currentEffectiveDv7Mode: com.nuvio.tv.data.local.Dv7HandlingMode =
+        com.nuvio.tv.data.local.Dv7HandlingMode.AUTO
     internal var autoSkipSegmentTypes: Set<AutoSkipSegmentType> = emptySet()
     internal var playerSettingsInitialized: Boolean = false
     internal var skipIntroFetchedKey: String? = null

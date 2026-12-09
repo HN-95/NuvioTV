@@ -235,6 +235,15 @@ public class MatroskaExtractor implements Extractor {
         byte[] rpuNalData, @Nullable byte[] dolbyVisionConfigBytes) {
       return false;
     }
+
+    /**
+     * Read-only inspection hook for leading HEVC/AV1 samples to detect HDR10+ dynamic metadata
+     * without enabling full sample rewriting. Returns true once detected so probing stops.
+     */
+    default boolean inspectSampleForHdr10Plus(
+        boolean isHevc, byte[] sample, int sampleLength, int nalUnitLengthFieldLength) {
+      return false;
+    }
   }
 
   /**
@@ -268,6 +277,9 @@ public class MatroskaExtractor implements Extractor {
   // Encoders repeat the alternative transfer SEI on random access points, so a few leading
   // samples cover streams whose first sample doesn't carry it.
   private static final int MAX_HEVC_ALTERNATIVE_TRANSFER_SAMPLES = 8;
+  // Leading HEVC/AV1 samples to peek for HDR10+ dynamic metadata when full transform is inactive.
+  private static final int MAX_HDR10_PLUS_SNIFF_SAMPLES = 16;
+  private static final int MAX_HDR10_PLUS_PEEK_BYTES = 4 * 1024 * 1024;
 
   // One-shot inspection cap for in-band UNSPEC 62 RPU NALs when full sample rewriting is off.
   private static final int MAX_DOVI_RPU_INSPECT_SAMPLES = 5;
@@ -2199,6 +2211,19 @@ public class MatroskaExtractor implements Extractor {
       maybeApplyHevcAlternativeTransfer(input, track, size);
     }
 
+    if ((track.isHevc || CODEC_ID_AV1.equals(track.codecId))
+        && track.hdr10PlusSniffSamplesToCheck > 0
+        && !track.requiresDolbyVisionTransform
+        && dolbyVisionSampleTransformer != null
+        && !sampleEncodingHandled
+        && sampleBytesRead == 0
+        && zlibSampleSource == null
+        && !track.hasContentEncryption
+        && track.sampleStrippedBytes == null) {
+      track.hdr10PlusSniffSamplesToCheck--;
+      maybeSniffHdr10PlusSample(input, track, size);
+    }
+
     TrackOutput output = track.output;
     if (!sampleEncodingHandled) {
       if (track.hasContentEncryption) {
@@ -2535,6 +2560,38 @@ public class MatroskaExtractor implements Extractor {
     track.format = HevcAlternativeTransferSei.withColorTransfer(format, colorTransfer);
     checkNotNull(track.output).format(track.format);
     Log.i(TAG, "HEVC alternative transfer SEI: preferred transfer " + preferredTransfer);
+  }
+
+  private void maybeSniffHdr10PlusSample(ExtractorInput input, Track track, int size)
+      throws IOException {
+    if (dolbyVisionSampleTransformer == null || size <= 0 || size > MAX_HDR10_PLUS_PEEK_BYTES) {
+      return;
+    }
+    Format format = track.format;
+    if (format != null
+        && format.colorInfo != null
+        && format.colorInfo.colorTransfer == C.COLOR_TRANSFER_SDR) {
+      track.hdr10PlusSniffSamplesToCheck = 0;
+      return;
+    }
+    if (dolbyVisionSampleBuffer.length < size) {
+      int newSize = Math.max(size, dolbyVisionSampleBuffer.length * 2);
+      newSize = (newSize + 262143) & ~262143;
+      dolbyVisionSampleBuffer = new byte[newSize];
+    }
+    boolean peeked = input.peekFully(dolbyVisionSampleBuffer, 0, size, /* allowEndOfInput= */ true);
+    input.resetPeekPosition();
+    if (!peeked) {
+      return;
+    }
+    try {
+      if (dolbyVisionSampleTransformer.inspectSampleForHdr10Plus(
+          track.isHevc, dolbyVisionSampleBuffer, size, track.nalUnitLengthFieldLength)) {
+        track.hdr10PlusSniffSamplesToCheck = 0;
+      }
+    } catch (RuntimeException e) {
+      Log.w(TAG, "DolbyVisionSampleTransformer.inspectSampleForHdr10Plus failed: " + e.getMessage());
+    }
   }
 
   private int writeLengthDelimitedSampleAsAnnexB(
@@ -3493,6 +3550,8 @@ public class MatroskaExtractor implements Extractor {
     public int hevcAlternativeTransferSamplesToCheck = MAX_HEVC_ALTERNATIVE_TRANSFER_SAMPLES;
     // Leading HEVC Dolby Vision samples still eligible for one-shot RPU metadata inspection.
     public int dolbyVisionRpuSamplesToInspect;
+    // Leading HEVC/AV1 samples still to peek for HDR10+ dynamic metadata when not transforming.
+    public int hdr10PlusSniffSamplesToCheck = MAX_HDR10_PLUS_SNIFF_SAMPLES;
 
     /** Builds the {@link Format} for the track. */
     @RequiresNonNull("codecId")

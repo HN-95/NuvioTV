@@ -30,6 +30,111 @@ internal object HevcHdr10PlusStripper {
     )
 
     /**
+     * Read-only scan for HDR10+ SEI messages in a length-delimited (MKV/MP4/fMP4) HEVC sample.
+     * Avoids allocating unless a Prefix/Suffix SEI NAL is present.
+     */
+    fun containsHdr10PlusLengthDelimited(
+        sample: ByteArray,
+        sampleLen: Int,
+        nalLengthFieldLength: Int
+    ): Boolean {
+        if (nalLengthFieldLength !in 1..4 || sampleLen < nalLengthFieldLength) return false
+        var pos = 0
+        while (pos + nalLengthFieldLength <= sampleLen) {
+            var nalSize = 0
+            for (i in 0 until nalLengthFieldLength) {
+                nalSize = (nalSize shl 8) or (sample[pos + i].toInt() and 0xFF)
+            }
+            val nalStart = pos + nalLengthFieldLength
+            if (nalSize <= 0 || nalStart + nalSize > sampleLen) {
+                return containsHdr10PlusAnnexB(sample, sampleLen)
+            }
+            val nalType = (sample[nalStart].toInt() ushr 1) and 0x3F
+            if ((nalType == NAL_TYPE_PREFIX_SEI || nalType == NAL_TYPE_SUFFIX_SEI) &&
+                seiNalContainsHdr10Plus(sample, nalStart, nalSize)
+            ) {
+                return true
+            }
+            pos = nalStart + nalSize
+        }
+        return false
+    }
+
+    /**
+     * Read-only scan for HDR10+ SEI messages in an Annex-B (TS/raw HEVC) sample.
+     */
+    fun containsHdr10PlusAnnexB(sample: ByteArray, sampleLen: Int): Boolean {
+        var scan = 0
+        while (scan < sampleLen) {
+            val startCode = findStartCode(sample, scan, sampleLen)
+            if (startCode < 0) break
+            val scLen = startCodeLength(sample, startCode, sampleLen)
+            val nalBegin = startCode + scLen
+            val nextStartCode = findStartCode(sample, nalBegin + 2, sampleLen)
+            val nalEnd = if (nextStartCode < 0) sampleLen else nextStartCode
+            if (nalBegin < nalEnd) {
+                val nalSize = nalEnd - nalBegin
+                val nalType = (sample[nalBegin].toInt() ushr 1) and 0x3F
+                if ((nalType == NAL_TYPE_PREFIX_SEI || nalType == NAL_TYPE_SUFFIX_SEI) &&
+                    seiNalContainsHdr10Plus(sample, nalBegin, nalSize)
+                ) {
+                    return true
+                }
+            }
+            scan = nalEnd
+        }
+        return false
+    }
+
+    private fun seiNalContainsHdr10Plus(data: ByteArray, nalOffset: Int, nalSize: Int): Boolean {
+        if (nalSize < 2 + 2 + HDR10_PLUS_T35_SIGNATURE.size) return false
+        val rbsp = ByteArray(nalSize)
+        rbsp[0] = data[nalOffset]
+        rbsp[1] = data[nalOffset + 1]
+        var rbspEnd = 2
+        var i = nalOffset + 2
+        val end = nalOffset + nalSize
+        while (i < end) {
+            if (i + 2 < end &&
+                data[i].toInt() == 0 &&
+                data[i + 1].toInt() == 0 &&
+                data[i + 2].toInt() == 3
+            ) {
+                rbsp[rbspEnd++] = 0
+                rbsp[rbspEnd++] = 0
+                i += 3
+            } else {
+                rbsp[rbspEnd++] = data[i++]
+            }
+        }
+        var pos = 2
+        while (pos < rbspEnd) {
+            if (rbspEnd - pos == 1 && (rbsp[pos].toInt() and 0xFF) == 0x80) break
+            var payloadType = 0
+            while (pos < rbspEnd) {
+                val b = rbsp[pos++].toInt() and 0xFF
+                payloadType += b
+                if (b != 0xFF) break
+            }
+            var payloadSize = 0
+            while (pos < rbspEnd) {
+                val b = rbsp[pos++].toInt() and 0xFF
+                payloadSize += b
+                if (b != 0xFF) break
+            }
+            if (pos + payloadSize > rbspEnd) return false
+            if (payloadType == SEI_PAYLOAD_TYPE_USER_DATA_REGISTERED &&
+                payloadSize >= HDR10_PLUS_T35_SIGNATURE.size &&
+                matchesSignature(rbsp, pos, HDR10_PLUS_T35_SIGNATURE)
+            ) {
+                return true
+            }
+            pos += payloadSize
+        }
+        return false
+    }
+
+    /**
      * Rewrites a length-delimited (MP4/fMP4) sample, removing HDR10+ SEI messages.
      * Returns the rewritten bytes, or null if nothing was stripped.
      */

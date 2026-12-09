@@ -67,7 +67,7 @@ final class Av1Hdr10PlusStripper {
         return out.size();
     }
 
-    private static boolean containsHdr10PlusObu(byte[] data, int length) {
+    static boolean containsHdr10PlusObu(byte[] data, int length) {
         int pos = 0;
         while (pos < length) {
             int header = data[pos++] & 0xFF;

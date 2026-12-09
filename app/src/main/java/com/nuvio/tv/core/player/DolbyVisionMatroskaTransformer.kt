@@ -57,6 +57,52 @@ internal class DolbyVisionMatroskaTransformer(
     // just the first frame.
     private var dv5StripDecision: Boolean? = null
     private var dv5DetectionSamplesChecked = 0
+    private var hdr10PlusSniffSamplesChecked = 0
+    private var hdr10PlusDetectedForTrack = false
+
+    private fun maybeRecordHdr10PlusHevc(
+        sample: ByteArray,
+        sampleLength: Int,
+        nalUnitLengthFieldLength: Int
+    ): Boolean {
+        if (stripHdr10PlusSei || hdr10PlusDetectedForTrack) return hdr10PlusDetectedForTrack
+        if (hdr10PlusSniffSamplesChecked >= HDR10_PLUS_SNIFF_SAMPLE_LIMIT) return false
+        hdr10PlusSniffSamplesChecked++
+        if (HevcHdr10PlusStripper.containsHdr10PlusLengthDelimited(
+                sample, sampleLength, nalUnitLengthFieldLength
+            )
+        ) {
+            hdr10PlusDetectedForTrack = true
+            Hdr10PlusDetectionStats.markDetected()
+            return true
+        }
+        return false
+    }
+
+    private fun maybeRecordHdr10PlusAv1(sample: ByteArray, sampleLength: Int): Boolean {
+        if (stripHdr10PlusSei || hdr10PlusDetectedForTrack) return hdr10PlusDetectedForTrack
+        if (hdr10PlusSniffSamplesChecked >= HDR10_PLUS_SNIFF_SAMPLE_LIMIT) return false
+        hdr10PlusSniffSamplesChecked++
+        if (Av1Hdr10PlusStripper.containsHdr10PlusObu(sample, sampleLength)) {
+            hdr10PlusDetectedForTrack = true
+            Hdr10PlusDetectionStats.markDetected()
+            return true
+        }
+        return false
+    }
+
+    override fun inspectSampleForHdr10Plus(
+        isHevc: Boolean,
+        sample: ByteArray,
+        sampleLength: Int,
+        nalUnitLengthFieldLength: Int
+    ): Boolean {
+        return if (isHevc) {
+            maybeRecordHdr10PlusHevc(sample, sampleLength, nalUnitLengthFieldLength)
+        } else {
+            maybeRecordHdr10PlusAv1(sample, sampleLength)
+        }
+    }
 
     private fun shouldStripDv5Rpu(
         sample: ByteArray,
@@ -154,6 +200,7 @@ internal class DolbyVisionMatroskaTransformer(
         dolbyVisionConfigBytes: ByteArray?
     ): ByteArray? {
         val sample = sampleLengthDelimitedData ?: return null
+        maybeRecordHdr10PlusHevc(sample, sampleLength, nalUnitLengthFieldLength)
         val profile = resolveProfile(null, dolbyVisionConfigBytes)
 
         lastTransformedLength = sampleLength
@@ -228,6 +275,7 @@ internal class DolbyVisionMatroskaTransformer(
     private val av1StripOut = ExposedByteArrayOutputStream(256 * 1024)
 
     override fun transformAv1Sample(sample: ByteArray, sampleLength: Int): ByteArray? {
+        maybeRecordHdr10PlusAv1(sample, sampleLength)
         if (!stripHdr10PlusSei) return null
         av1StripOut.reset()
         val written = Av1Hdr10PlusStripper.stripHdr10PlusObus(sample, sampleLength, av1StripOut)
@@ -597,5 +645,6 @@ internal class DolbyVisionMatroskaTransformer(
         // Sample up to 3 leading frames when Profile 7 initially looks like MEL so
         // FEL titles with a minimal/black leading frame still upgrade to FEL.
         const val MEL_CONFIRM_SAMPLE_LIMIT = 3
+        const val HDR10_PLUS_SNIFF_SAMPLE_LIMIT = 16
     }
 }

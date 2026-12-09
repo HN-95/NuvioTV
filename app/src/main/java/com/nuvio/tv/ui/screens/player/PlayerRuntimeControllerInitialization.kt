@@ -68,6 +68,7 @@ import com.nuvio.tv.core.player.DolbyVisionConversionConfig
 import com.nuvio.tv.core.player.DolbyVisionConversionStats
 import com.nuvio.tv.core.player.DolbyVisionExtractorsFactory
 import com.nuvio.tv.core.player.DoviBridge
+import com.nuvio.tv.core.player.Hdr10PlusDetectionStats
 import com.nuvio.tv.core.player.LastPlaybackDiagnostics
 import com.nuvio.tv.core.tracking.TrackingScrobbleAction
 import com.nuvio.tv.core.util.findCause
@@ -364,6 +365,9 @@ internal fun PlayerRuntimeController.initializePlayer(
             // ── ExoPlayer Dolby Vision Logic (mode-driven via Dv7HandlingMode) ──
             DoviBridge.resetRuntimeCounters()
             val dvStatsGeneration = DolbyVisionConversionStats.reset()
+            Hdr10PlusDetectionStats.reset()
+            hdrFormatOverlayShownForCurrentStream = false
+            currentVideoDecoderName = null
             rebufferCount = 0
             rebufferTotalMs = 0L
             rebufferStartedAtMs = 0L
@@ -1008,6 +1012,8 @@ internal fun PlayerRuntimeController.initializePlayer(
                 Log.i(PlayerRuntimeController.TAG, "DV_RPU_STRIP: enabled — will remove DV RPU NALs")
             }
             val stripHdr10PlusSei = playerSettings.stripHdr10PlusSei
+            currentStripHdr10PlusSei = stripHdr10PlusSei
+            currentEffectiveDv7Mode = effectiveDv7Mode
             if (stripHdr10PlusSei) {
                 Log.i(PlayerRuntimeController.TAG, "HDR10PLUS_STRIP: enabled — will remove HDR10+ SEI NALs")
             }
@@ -1018,8 +1024,8 @@ internal fun PlayerRuntimeController.initializePlayer(
 
             // Always use DolbyVisionExtractorsFactory: when no DV feature is active it
             // still swaps stock Matroska for the vendored extractor (DTS-HD MA / DTS:X
-            // first-sample sniff). MP4/TS extractors are returned untouched when
-            // config is inactive.
+            // first-sample sniff). MP4/TS extractors are wrapped only when DV/HDR10+
+            // processing or lightweight first-frame HDR10+ detection is active.
             val effectiveExtractorsFactory: ExtractorsFactory =
                     DolbyVisionExtractorsFactory(
                         delegate = extractorsFactory,
@@ -1039,7 +1045,8 @@ internal fun PlayerRuntimeController.initializePlayer(
                         stripHdr10PlusSei = stripHdr10PlusSei,
                         zeroDoviLevel5 = zeroDoviLevel5,
                         inspectDolbyVisionRpu = DoviBridge.isInspectionAvailable(),
-                        statsGeneration = dvStatsGeneration
+                        statsGeneration = dvStatsGeneration,
+                        detectHdr10Plus = playerSettings.hdrFormatOverlayEnabled
                     ).let { autoSyncExtractorsFactory(it, url, headers) } // AutoSync hook
             configureBdavAutoSync() // AutoSync hook for Blu-ray clips
 
@@ -1393,6 +1400,9 @@ internal fun PlayerRuntimeController.initializePlayer(
                                     }
                                     finishLoadingDiagnostics("first_frame_ready")
                                     currentDiagnostics = recordFirstFrameDiagnostics(this@apply, currentDiagnostics, playerSettings)
+                                    if (!firstFrameAlreadyRendered) {
+                                        maybeShowExoPlayerHdrFormatOverlay(this@apply, playerSettings)
+                                    }
                                     _uiState.update {
                                         it.copy(
                                             showLoadingOverlay = false,
@@ -1560,6 +1570,7 @@ internal fun PlayerRuntimeController.initializePlayer(
 
                         if (isFirstFrame) {
                             currentDiagnostics = recordFirstFrameDiagnostics(this@apply, currentDiagnostics, playerSettings)
+                            maybeShowExoPlayerHdrFormatOverlay(this@apply, playerSettings)
                             loadExoChapters()
                         }
                     }
@@ -2270,6 +2281,9 @@ internal fun PlayerRuntimeController.resetLoadingOverlayForNewStream() {
     currentVideoTrackHeight = 0
     currentVideoTrackBitrate = -1
     currentVideoTrackColorTransfer = null
+    currentVideoDecoderName = null
+    hdrFormatOverlayShownForCurrentStream = false
+    Hdr10PlusDetectionStats.reset()
     currentVideoTrackSelected = false
     currentVideoTrackBestSupport = C.FORMAT_UNSUPPORTED_TYPE
     lastLoggedVideoTrackSignature = null

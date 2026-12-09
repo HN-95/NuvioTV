@@ -7,6 +7,7 @@ import com.nuvio.tv.ui.util.keepLtr
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -20,20 +21,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
-import androidx.compose.ui.res.stringResource
 import com.nuvio.tv.R
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -41,6 +40,7 @@ import kotlinx.coroutines.delay
 
 private val ROW_HEIGHT = 18.dp
 private val ROW_GAP = NuvioTheme.spacing.xxs
+private const val MAX_DISPLAY_MODE_ITEMS = 3
 
 @Composable
 fun DisplayModeOverlay(
@@ -51,28 +51,43 @@ fun DisplayModeOverlay(
 ) {
     if (info == null) return
 
-    val items = listOf(
-        stringResource(R.string.display_mode_refresh) to formatHz(info.refreshRate),
-        stringResource(R.string.display_mode_resolution) to "${info.width}x${info.height}"
-    )
+    val hdrLabel = stringResource(R.string.display_mode_hdr_format)
+    val items = buildList {
+        add(stringResource(R.string.display_mode_refresh) to formatHz(info.refreshRate))
+        add(stringResource(R.string.display_mode_resolution) to "${info.width}x${info.height}")
+        info.hdrFormat?.takeIf { it.isNotBlank() }?.let { hdr ->
+            add(hdrLabel to hdr)
+        }
+    }
     val count = items.size
-    val totalLineHeight = (ROW_HEIGHT.value * count) + (ROW_GAP.value * (count - 1))
+    val targetLineHeight = ((ROW_HEIGHT.value * count) + (ROW_GAP.value * (count - 1))).dp
+    val animatedLineHeight by animateDpAsState(
+        targetValue = targetLineHeight,
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "display_mode_line_height"
+    )
 
     val containerAlpha = remember { Animatable(0f) }
     val lineHeightFraction = remember { Animatable(0f) }
-    val itemAlphas = remember(info) { List(count) { Animatable(0f) } }
-    var animating by remember { mutableStateOf(false) }
+    val itemAlphas = remember { List(MAX_DISPLAY_MODE_ITEMS) { Animatable(0f) } }
 
     LaunchedEffect(isVisible, info) {
-        if (isVisible && !animating) {
-            animating = true
-
-            containerAlpha.animateTo(1f, tween(300))
-            lineHeightFraction.animateTo(1f, tween(400, easing = FastOutSlowInEasing))
+        if (isVisible) {
+            for (i in count until itemAlphas.size) {
+                itemAlphas[i].snapTo(0f)
+            }
+            if (containerAlpha.value < 1f) {
+                containerAlpha.animateTo(1f, tween(300))
+            }
+            if (lineHeightFraction.value < 1f) {
+                lineHeightFraction.animateTo(1f, tween(400, easing = FastOutSlowInEasing))
+            }
 
             for (i in 0 until count) {
-                delay(80)
-                itemAlphas[i].animateTo(1f, tween(200))
+                if (itemAlphas[i].value < 1f) {
+                    delay(80)
+                    itemAlphas[i].animateTo(1f, tween(200))
+                }
             }
 
             delay(5000)
@@ -88,16 +103,13 @@ fun DisplayModeOverlay(
             delay(200)
             containerAlpha.animateTo(0f, tween(200))
 
-            animating = false
             onAnimationComplete()
-        } else if (!isVisible && animating) {
-            for (i in (count - 1) downTo 0) {
+        } else {
+            for (i in itemAlphas.indices) {
                 itemAlphas[i].snapTo(0f)
             }
             lineHeightFraction.snapTo(0f)
             containerAlpha.snapTo(0f)
-            animating = false
-            onAnimationComplete()
         }
     }
 
@@ -163,7 +175,7 @@ fun DisplayModeOverlay(
             Box(
                 modifier = Modifier
                     .width(3.dp)
-                    .height((totalLineHeight * lineHeightFraction.value).dp)
+                    .height(animatedLineHeight * lineHeightFraction.value)
                     .clip(RoundedCornerShape(NuvioTheme.spacing.hairline))
                     .background(NuvioTheme.colors.Secondary)
             )
