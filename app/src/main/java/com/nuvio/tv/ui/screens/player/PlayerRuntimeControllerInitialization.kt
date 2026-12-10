@@ -322,6 +322,10 @@ internal fun PlayerRuntimeController.initializePlayer(
             )
             resolveClipPlaylist(url = url, headers = headers, engine = effectiveInternalPlayerEngine)
 
+            currentResolvedHdrFormatLabel = null
+            exoFirstFrameReachedForHdrOverlay = false
+            currentVideoInputFormat = null
+
             val afrJob = async {
                 runAfrPreflightIfEnabled(
                     url = url,
@@ -366,7 +370,9 @@ internal fun PlayerRuntimeController.initializePlayer(
             DoviBridge.resetRuntimeCounters()
             val dvStatsGeneration = DolbyVisionConversionStats.reset()
             Hdr10PlusDetectionStats.reset()
-            hdrFormatOverlayShownForCurrentStream = false
+            currentResolvedHdrFormatLabel = null
+            exoFirstFrameReachedForHdrOverlay = false
+            currentVideoInputFormat = null
             currentVideoDecoderName = null
             rebufferCount = 0
             rebufferTotalMs = 0L
@@ -1401,6 +1407,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                                     finishLoadingDiagnostics("first_frame_ready")
                                     currentDiagnostics = recordFirstFrameDiagnostics(this@apply, currentDiagnostics, playerSettings)
                                     if (!firstFrameAlreadyRendered) {
+                                        exoFirstFrameReachedForHdrOverlay = true
                                         maybeShowExoPlayerHdrFormatOverlay(this@apply, playerSettings)
                                     }
                                     _uiState.update {
@@ -1570,6 +1577,7 @@ internal fun PlayerRuntimeController.initializePlayer(
 
                         if (isFirstFrame) {
                             currentDiagnostics = recordFirstFrameDiagnostics(this@apply, currentDiagnostics, playerSettings)
+                            exoFirstFrameReachedForHdrOverlay = true
                             maybeShowExoPlayerHdrFormatOverlay(this@apply, playerSettings)
                             loadExoChapters()
                         }
@@ -1895,6 +1903,9 @@ internal fun PlayerRuntimeController.initializePlayer(
                                 "software=${isSoftwareVideoDecoderName(decoderName, softwareOnlyDecoderNames)} " +
                                 "initMs=$initializationDurationMs host=${currentStreamUrl.safeHost()}"
                         )
+                        if (exoFirstFrameReachedForHdrOverlay) {
+                            maybeShowExoPlayerHdrFormatOverlay(this@apply, playerSettings)
+                        }
                     }
 
                     override fun onVideoDecoderReleased(eventTime: AnalyticsListener.EventTime, decoderName: String) {
@@ -1915,6 +1926,9 @@ internal fun PlayerRuntimeController.initializePlayer(
                             reuseEvaluation = decoderReuseEvaluation
                         )
                         onVideoInputFormatForHdr(format)
+                        if (exoFirstFrameReachedForHdrOverlay) {
+                            maybeShowExoPlayerHdrFormatOverlay(this@apply, playerSettings)
+                        }
                     }
 
                     override fun onVideoSizeChanged(eventTime: AnalyticsListener.EventTime, videoSize: androidx.media3.common.VideoSize) {
@@ -2281,8 +2295,10 @@ internal fun PlayerRuntimeController.resetLoadingOverlayForNewStream() {
     currentVideoTrackHeight = 0
     currentVideoTrackBitrate = -1
     currentVideoTrackColorTransfer = null
+    currentVideoInputFormat = null
     currentVideoDecoderName = null
-    hdrFormatOverlayShownForCurrentStream = false
+    currentResolvedHdrFormatLabel = null
+    exoFirstFrameReachedForHdrOverlay = false
     Hdr10PlusDetectionStats.reset()
     currentVideoTrackSelected = false
     currentVideoTrackBestSupport = C.FORMAT_UNSUPPORTED_TYPE

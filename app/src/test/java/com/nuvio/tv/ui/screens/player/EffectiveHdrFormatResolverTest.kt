@@ -1,6 +1,8 @@
 package com.nuvio.tv.ui.screens.player
 
 import androidx.media3.common.C
+import androidx.media3.common.ColorInfo
+import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import com.nuvio.tv.core.player.HevcHdr10PlusStripper
 import org.junit.Assert.assertEquals
@@ -377,5 +379,163 @@ class EffectiveHdrFormatResolverTest {
         )
         val otherLengthDelimited = byteArrayOf(0x00, 0x00, 0x00, otherSeiNal.size.toByte()) + otherSeiNal
         assertFalse(HevcHdr10PlusStripper.containsHdr10PlusLengthDelimited(otherLengthDelimited, otherLengthDelimited.size, 4))
+    }
+
+    @Test
+    fun `DV MKV rewritten to HEVC without container ColorInfo resolves to HDR via blSignalCompatibilityId`() {
+        val dv81Stripped = EffectiveHdrFormatResolver.resolveExoPlayer(
+            ExoPlayerHdrInput(
+                displayCaps = samsungNonDvHdr10PlusDisplay,
+                videoMimeType = MimeTypes.VIDEO_H265,
+                videoCodecs = "hvc1.2.4.L153.B0",
+                colorTransfer = null,
+                isSoftwareDecoder = false,
+                decoderSupportsDolbyVision = false,
+                dvStrippedToBaseLayer = true,
+                dvConversionOccurred = false,
+                dvSourceProfile = null,
+                dvBlSignalCompatibilityId = 1,
+                hdr10PlusBitstreamDetected = false,
+                stripHdr10PlusSei = false
+            )
+        )
+        val dv7Stripped = EffectiveHdrFormatResolver.resolveExoPlayer(
+            ExoPlayerHdrInput(
+                displayCaps = samsungNonDvHdr10PlusDisplay,
+                videoMimeType = MimeTypes.VIDEO_H265,
+                videoCodecs = "hvc1.2.4.L153.B0",
+                colorTransfer = null,
+                isSoftwareDecoder = false,
+                decoderSupportsDolbyVision = false,
+                dvStrippedToBaseLayer = true,
+                dvConversionOccurred = false,
+                dvSourceProfile = null,
+                dvBlSignalCompatibilityId = 6,
+                hdr10PlusBitstreamDetected = false,
+                stripHdr10PlusSei = false
+            )
+        )
+        assertEquals(EffectiveHdrFormat.HDR, dv81Stripped)
+        assertEquals(EffectiveHdrFormat.HDR, dv7Stripped)
+    }
+
+    @Test
+    fun `DV 8_4 HLG and DV 8_2 SDR stripped to HEVC resolve via blSignalCompatibilityId`() {
+        val dv84 = EffectiveHdrFormatResolver.resolveExoPlayer(
+            ExoPlayerHdrInput(
+                displayCaps = samsungNonDvHdr10PlusDisplay,
+                videoMimeType = MimeTypes.VIDEO_H265,
+                videoCodecs = "hvc1.2.4.L153.B0",
+                colorTransfer = null,
+                isSoftwareDecoder = false,
+                decoderSupportsDolbyVision = false,
+                dvStrippedToBaseLayer = true,
+                dvConversionOccurred = false,
+                dvSourceProfile = 8,
+                dvBlSignalCompatibilityId = 4,
+                hdr10PlusBitstreamDetected = false,
+                stripHdr10PlusSei = false
+            )
+        )
+        val dv82 = EffectiveHdrFormatResolver.resolveExoPlayer(
+            ExoPlayerHdrInput(
+                displayCaps = samsungNonDvHdr10PlusDisplay,
+                videoMimeType = MimeTypes.VIDEO_H265,
+                videoCodecs = "hvc1.2.4.L153.B0",
+                colorTransfer = null,
+                isSoftwareDecoder = false,
+                decoderSupportsDolbyVision = false,
+                dvStrippedToBaseLayer = true,
+                dvConversionOccurred = false,
+                dvSourceProfile = 8,
+                dvBlSignalCompatibilityId = 2,
+                hdr10PlusBitstreamDetected = false,
+                stripHdr10PlusSei = false
+            )
+        )
+        assertEquals(EffectiveHdrFormat.HLG, dv84)
+        assertNull(dv82)
+    }
+
+    @Test
+    fun `DV track rewritten to HEVC mime on DV TV never reports Dolby Vision even if dvStripped flag is false`() {
+        val result = EffectiveHdrFormatResolver.resolveExoPlayer(
+            ExoPlayerHdrInput(
+                displayCaps = fullHdrDisplay,
+                videoMimeType = MimeTypes.VIDEO_H265,
+                videoCodecs = "hvc1.2.4.L153.B0",
+                colorTransfer = C.COLOR_TRANSFER_ST2084,
+                isSoftwareDecoder = false,
+                decoderSupportsDolbyVision = null,
+                dvStrippedToBaseLayer = false,
+                dvConversionOccurred = true,
+                dvSourceProfile = 7,
+                dvBlSignalCompatibilityId = 6,
+                hdr10PlusBitstreamDetected = false,
+                stripHdr10PlusSei = false
+            )
+        )
+        assertEquals(EffectiveHdrFormat.HDR, result)
+    }
+
+    @Test
+    fun `DV Profile 8_1 on DV TV with unknown aliased decoder resolves to Dolby Vision`() {
+        val result = EffectiveHdrFormatResolver.resolveExoPlayer(
+            ExoPlayerHdrInput(
+                displayCaps = fullHdrDisplay,
+                videoMimeType = MimeTypes.VIDEO_DOLBY_VISION,
+                videoCodecs = "dvhe.08.06",
+                colorTransfer = null,
+                isSoftwareDecoder = false,
+                decoderSupportsDolbyVision = null,
+                dvStrippedToBaseLayer = false,
+                dvConversionOccurred = false,
+                dvSourceProfile = 8,
+                dvBlSignalCompatibilityId = 1,
+                hdr10PlusBitstreamDetected = false,
+                stripHdr10PlusSei = false
+            )
+        )
+        assertEquals(EffectiveHdrFormat.DOLBY_VISION, result)
+    }
+
+    @Test
+    fun `inferDecoderDolbyVisionSupportFromName distinguishes DV, HEVC, and opaque OEM decoder names`() {
+        assertEquals(true, EffectiveHdrFormatResolver.inferDecoderDolbyVisionSupportFromName("c2.amlogic.dolby_vision.decoder"))
+        assertEquals(true, EffectiveHdrFormatResolver.inferDecoderDolbyVisionSupportFromName("omx.mtk.video.decoder.dv"))
+        assertEquals(true, EffectiveHdrFormatResolver.inferDecoderDolbyVisionSupportFromName("c2.realtek.dovi.decoder.secure"))
+        assertEquals(false, EffectiveHdrFormatResolver.inferDecoderDolbyVisionSupportFromName("c2.amlogic.hevc.decoder"))
+        assertEquals(false, EffectiveHdrFormatResolver.inferDecoderDolbyVisionSupportFromName("omx.qcom.video.decoder.hevc"))
+        assertEquals(false, EffectiveHdrFormatResolver.inferDecoderDolbyVisionSupportFromName("c2.android.av1.decoder"))
+        assertNull(EffectiveHdrFormatResolver.inferDecoderDolbyVisionSupportFromName("c2.vendor.custom.video.decoder"))
+    }
+
+    @Test
+    fun `Format effectiveColorTransfer falls back to PQ when hdrStaticInfo is present without colorTransfer`() {
+        val withStaticHdr = Format.Builder()
+            .setSampleMimeType(MimeTypes.VIDEO_H265)
+            .setColorInfo(
+                ColorInfo.Builder()
+                    .setColorSpace(C.COLOR_SPACE_BT2020)
+                    .setHdrStaticInfo(ByteArray(25) { 1 })
+                    .build()
+            )
+            .build()
+        val sdrWithoutStaticHdr = Format.Builder()
+            .setSampleMimeType(MimeTypes.VIDEO_H265)
+            .setColorInfo(
+                ColorInfo.Builder()
+                    .setColorSpace(C.COLOR_SPACE_BT709)
+                    .setColorTransfer(C.COLOR_TRANSFER_SDR)
+                    .build()
+            )
+            .build()
+        val unknownWithoutColorInfo = Format.Builder()
+            .setSampleMimeType(MimeTypes.VIDEO_H265)
+            .build()
+
+        assertEquals(C.COLOR_TRANSFER_ST2084, withStaticHdr.effectiveColorTransfer())
+        assertEquals(C.COLOR_TRANSFER_SDR, sdrWithoutStaticHdr.effectiveColorTransfer())
+        assertNull(unknownWithoutColorInfo.effectiveColorTransfer())
     }
 }

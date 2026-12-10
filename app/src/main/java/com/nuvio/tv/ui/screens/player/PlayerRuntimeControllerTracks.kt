@@ -173,7 +173,7 @@ internal fun PlayerRuntimeController.updateAvailableTracks(tracks: Tracks) {
         currentVideoTrackWidth = effectiveVideoFormat.width.coerceAtLeast(0)
         currentVideoTrackHeight = effectiveVideoFormat.height.coerceAtLeast(0)
         currentVideoTrackBitrate = effectiveVideoFormat.bitrate
-        currentVideoTrackColorTransfer = effectiveVideoFormat.colorInfo?.colorTransfer
+        currentVideoTrackColorTransfer = effectiveVideoFormat.effectiveColorTransfer()
         currentVideoTrackSelected = selectedVideoFormat != null
         currentVideoTrackBestSupport = if (selectedVideoFormat != null) {
             selectedVideoTrackSupport
@@ -499,15 +499,35 @@ private val DV_CODEC_PREFIX = Regex("^(dvhe|dvh1|dvav|dva1|dav1)\\.")
  * track formats lack (in-band SPS, segmented streams), so it settles HDR in both directions.
  */
 internal fun PlayerRuntimeController.onVideoInputFormatForHdr(format: Format) {
+    currentVideoInputFormat = format
+    format.effectiveColorTransfer()?.let { transfer ->
+        currentVideoTrackColorTransfer = transfer
+    }
     val isHdrVideo = format.isHdrVideoFormat()
     if (_uiState.value.isHdrVideo != isHdrVideo) {
         _uiState.update { it.copy(isHdrVideo = isHdrVideo) }
     }
 }
 
+/**
+ * Resolves the effective transfer function for a video format, checking container ColorInfo first,
+ * then in-band HEVC SPS VUI transfer_characteristics (which MKV files without a Colour element
+ * rely on), and finally SMPTE ST 2086 HDR static metadata (only present on PQ/HDR10 streams).
+ */
+internal fun Format.effectiveColorTransfer(): Int? {
+    val containerTransfer = colorInfo?.colorTransfer?.takeIf { it != Format.NO_VALUE }
+    if (containerTransfer != null) return containerTransfer
+    val spsTransfer = hevcSpsColorTransfer()
+    if (spsTransfer != null) return spsTransfer
+    if (colorInfo?.hdrStaticInfo?.isNotEmpty() == true) {
+        return C.COLOR_TRANSFER_ST2084
+    }
+    return null
+}
+
 /** PQ (HDR10/HDR10+), HLG or Dolby Vision video, whose bright output calls for the HDR subtitle style. */
 internal fun Format.isHdrVideoFormat(): Boolean {
-    val transfer = colorInfo?.colorTransfer?.takeIf { it != Format.NO_VALUE } ?: hevcSpsColorTransfer()
+    val transfer = effectiveColorTransfer()
     if (transfer == C.COLOR_TRANSFER_ST2084 || transfer == C.COLOR_TRANSFER_HLG) return true
     if (sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) return true
     return DV_CODEC_PREFIX.containsMatchIn(codecs?.lowercase(Locale.US).orEmpty())
@@ -521,11 +541,16 @@ private const val H265_NAL_UNIT_TYPE_SPS = 33
  * HDR10 base layer arrive as plain HEVC, so the container gives no colour info for either.
  */
 internal fun Format.hevcSpsColorTransfer(): Int? {
-    if (sampleMimeType != MimeTypes.VIDEO_H265) return null
+    val isHevcOrHevcDv = sampleMimeType == MimeTypes.VIDEO_H265 ||
+        (sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION &&
+            codecs?.lowercase(Locale.US).let { c ->
+                c == null || c.startsWith("dvhe.") || c.startsWith("dvh1.")
+            })
+    if (!isHevcOrHevcDv) return null
     for (data in initializationData) {
         val prefixFlags = BooleanArray(3)
         var start = NalUnitUtil.findNalUnit(data, 0, data.size, prefixFlags)
-        while (start < data.size) {
+        while (start + 3 < data.size) {
             val next = NalUnitUtil.findNalUnit(data, start + 3, data.size, prefixFlags)
             if (NalUnitUtil.getH265NalUnitType(data, start) == H265_NAL_UNIT_TYPE_SPS) {
                 return runCatching {

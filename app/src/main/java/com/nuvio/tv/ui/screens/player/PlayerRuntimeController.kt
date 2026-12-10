@@ -10,6 +10,7 @@ import android.media.audiofx.LoudnessEnhancer
 import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -581,7 +582,9 @@ class PlayerRuntimeController(
     internal var skipIntroEnabled: Boolean = true
     internal var parentalGuideEnabled: Boolean = false
     internal var hdrFormatOverlayEnabled: Boolean = true
-    internal var hdrFormatOverlayShownForCurrentStream: Boolean = false
+    internal var currentResolvedHdrFormatLabel: String? = null
+    internal var exoFirstFrameReachedForHdrOverlay: Boolean = false
+    internal var currentVideoInputFormat: Format? = null
     internal var currentStripHdr10PlusSei: Boolean = false
     internal var currentEffectiveDv7Mode: com.nuvio.tv.data.local.Dv7HandlingMode =
         com.nuvio.tv.data.local.Dv7HandlingMode.AUTO

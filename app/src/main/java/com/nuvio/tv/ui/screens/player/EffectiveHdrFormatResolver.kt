@@ -42,6 +42,7 @@ internal data class ExoPlayerHdrInput(
     val dvStrippedToBaseLayer: Boolean,
     val dvConversionOccurred: Boolean,
     val dvSourceProfile: Int?,
+    val dvBlSignalCompatibilityId: Int? = null,
     val hdr10PlusBitstreamDetected: Boolean,
     val stripHdr10PlusSei: Boolean
 )
@@ -55,25 +56,54 @@ internal data class MpvHdrInput(
 @UnstableApi
 internal object EffectiveHdrFormatResolver {
 
-    private val dolbyVisionDecoderNames: Set<String> by lazy {
+    private val decoderDolbyVisionSupportMap: Map<String, Boolean> by lazy {
         runCatching {
-            MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos
-                .asSequence()
-                .filter { !it.isEncoder }
-                .filter { info ->
-                    info.supportedTypes.any { type ->
-                        type.equals(MimeTypes.VIDEO_DOLBY_VISION, ignoreCase = true)
-                    }
+            val map = HashMap<String, Boolean>()
+            for (info in MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos) {
+                if (info.isEncoder) continue
+                val supportsDv = info.supportedTypes.any { type ->
+                    type.equals(MimeTypes.VIDEO_DOLBY_VISION, ignoreCase = true)
                 }
-                .map { it.name.lowercase(Locale.ROOT) }
-                .toSet()
-        }.getOrDefault(emptySet())
+                val nameKey = info.name.lowercase(Locale.ROOT)
+                map[nameKey] = (map[nameKey] == true) || supportsDv
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val canonicalKey = info.canonicalName.lowercase(Locale.ROOT)
+                    map[canonicalKey] = (map[canonicalKey] == true) || supportsDv
+                }
+            }
+            map
+        }.getOrDefault(emptyMap())
     }
 
     fun decoderSupportsDolbyVision(decoderName: String?): Boolean? {
         val normalized = decoderName?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
             ?: return null
-        return normalized in dolbyVisionDecoderNames
+        decoderDolbyVisionSupportMap[normalized]?.let { return it }
+        return inferDecoderDolbyVisionSupportFromName(normalized)
+    }
+
+    internal fun inferDecoderDolbyVisionSupportFromName(normalizedName: String): Boolean? {
+        if (normalizedName.contains("dolby") ||
+            normalizedName.contains("dovi") ||
+            normalizedName.contains("dvhe") ||
+            normalizedName.contains("dvh1") ||
+            normalizedName.contains(".dv.") ||
+            normalizedName.endsWith(".dv")
+        ) {
+            return true
+        }
+        if (normalizedName.contains("hevc") ||
+            normalizedName.contains("h265") ||
+            normalizedName.contains("h.265") ||
+            normalizedName.contains("av1") ||
+            normalizedName.contains("av01") ||
+            normalizedName.contains("avc") ||
+            normalizedName.contains("h264") ||
+            normalizedName.contains("vp9")
+        ) {
+            return false
+        }
+        return null
     }
 
     fun readDisplayHdrCapabilities(
@@ -100,7 +130,7 @@ internal object EffectiveHdrFormatResolver {
                 display?.hdrCapabilities?.supportedHdrTypes
             }
             val mutable = rawTypes?.toMutableSet() ?: return@runCatching null
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && dm != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && dm != null) {
                 removeUserDisabledHdrTypesIfPresent(dm, mutable)
             }
             mutable.toSet()
@@ -155,12 +185,15 @@ internal object EffectiveHdrFormatResolver {
         if (!caps.known || !caps.supportsAnyHdr) return null
         if (input.isSoftwareDecoder) return null
 
+        val isPlayingHevcMime =
+            input.videoMimeType.equals(MimeTypes.VIDEO_H265, ignoreCase = true) &&
+                !isDolbyVisionCodecString(input.videoCodecs)
         val isDolbyVisionTrack =
             input.videoMimeType.equals(MimeTypes.VIDEO_DOLBY_VISION, ignoreCase = true) ||
-                isDolbyVisionCodecString(input.videoCodecs)
+                (!isPlayingHevcMime && isDolbyVisionCodecString(input.videoCodecs))
         val dvProfile = input.dvSourceProfile ?: parseDvProfile(input.videoCodecs)
 
-        val streamCarriesDv = isDolbyVisionTrack || input.dvConversionOccurred
+        val streamCarriesDv = !isPlayingHevcMime && (isDolbyVisionTrack || input.dvConversionOccurred)
         val dvDecoderActive = !input.dvStrippedToBaseLayer &&
             streamCarriesDv &&
             input.decoderSupportsDolbyVision == true
@@ -178,21 +211,30 @@ internal object EffectiveHdrFormatResolver {
         val hasExplicitPq = input.colorTransfer == C.COLOR_TRANSFER_ST2084
         val hasExplicitHlg = input.colorTransfer == C.COLOR_TRANSFER_HLG
         val hasExplicitSdr = input.colorTransfer == C.COLOR_TRANSFER_SDR
+        val blCompatId = input.dvBlSignalCompatibilityId
+        val hasBlPq = blCompatId == 1 || blCompatId == 6
+        val hasBlHlg = blCompatId == 4
+        val hasBlSdr = blCompatId == 2
 
-        if (hasExplicitSdr) return null
+        if (hasExplicitSdr || (!hasExplicitPq && !hasExplicitHlg && hasBlSdr)) return null
 
         // DV Profile 5 has no HDR10 base layer unless converted to DV8.1.
         val isUnconvertedDv5 = dvProfile == 5 &&
             !input.dvConversionOccurred &&
             !hasExplicitPq &&
-            !hasExplicitHlg
+            !hasExplicitHlg &&
+            !hasBlPq &&
+            !hasBlHlg
         if (isUnconvertedDv5) return null
 
-        val hasPqBaseLayer = !hasExplicitHlg && (
+        val hasHlgBaseLayer = hasExplicitHlg || (!hasExplicitPq && hasBlHlg)
+        val hasPqBaseLayer = !hasHlgBaseLayer && (
             hasExplicitPq ||
+                hasBlPq ||
                 input.hdr10PlusBitstreamDetected ||
                 input.dvConversionOccurred ||
-                (isDolbyVisionTrack && (dvProfile == 7 || dvProfile == 8 || dvProfile == 10))
+                ((isDolbyVisionTrack || input.dvStrippedToBaseLayer) &&
+                    (dvProfile == 7 || dvProfile == 8 || dvProfile == 10))
             )
 
         // 2. HDR10+: requires PQ base layer, bitstream HDR10+ metadata confirmed, not stripped,
@@ -213,7 +255,7 @@ internal object EffectiveHdrFormatResolver {
         }
 
         // 4. HLG.
-        if (hasExplicitHlg && caps.supportsHlg) {
+        if (hasHlgBaseLayer && caps.supportsHlg) {
             return EffectiveHdrFormat.HLG
         }
 
@@ -237,7 +279,7 @@ internal object EffectiveHdrFormatResolver {
         }
     }
 
-    private fun isDolbyVisionCodecString(codecs: String?): Boolean {
+    internal fun isDolbyVisionCodecString(codecs: String?): Boolean {
         val lower = codecs?.trim()?.lowercase(Locale.ROOT) ?: return false
         return lower.startsWith("dvhe.") ||
             lower.startsWith("dvh1.") ||
@@ -246,7 +288,7 @@ internal object EffectiveHdrFormatResolver {
             lower.startsWith("dav1.")
     }
 
-    private fun parseDvProfile(codecs: String?): Int? {
+    internal fun parseDvProfile(codecs: String?): Int? {
         val lower = codecs?.trim()?.lowercase(Locale.ROOT) ?: return null
         val parts = lower.split('.')
         if (parts.size < 2) return null

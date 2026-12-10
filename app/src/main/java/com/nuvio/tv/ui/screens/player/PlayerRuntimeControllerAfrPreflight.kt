@@ -6,13 +6,14 @@ import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import android.view.Display
-import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.nuvio.tv.core.player.DolbyVisionConversionStats
 import com.nuvio.tv.core.player.DoviBridge
 import com.nuvio.tv.core.player.FrameRateUtils
 import com.nuvio.tv.core.player.Hdr10PlusDetectionStats
+import com.nuvio.tv.core.player.dvmkv.DolbyVisionCompatibility
 import com.nuvio.tv.data.local.Dv7HandlingMode
 import com.nuvio.tv.data.local.FrameRateMatchingMode
 import com.nuvio.tv.data.local.PlayerSettings
@@ -43,6 +44,7 @@ internal fun PlayerRuntimeController.cancelAfrPreflight() {
     _uiState.update { it.copy(afrProbeRunning = false) }
 }
 
+@UnstableApi
 internal suspend fun PlayerRuntimeController.runAfrPreflightIfEnabled(
     url: String,
     headers: Map<String, String>,
@@ -134,10 +136,18 @@ internal suspend fun PlayerRuntimeController.runAfrPreflightIfEnabled(
                         displayModeInfo = DisplayModeInfo(
                             width = result.appliedMode.physicalWidth,
                             height = result.appliedMode.physicalHeight,
-                            refreshRate = result.appliedMode.refreshRate
+                            refreshRate = result.appliedMode.refreshRate,
+                            hdrFormat = currentResolvedHdrFormatLabel
                         ),
                         showDisplayModeInfo = true
                     )
+                }
+                if (exoFirstFrameReachedForHdrOverlay && currentResolvedHdrFormatLabel == null) {
+                    withContext(Dispatchers.Main) {
+                        if (!isStale()) {
+                            _exoPlayer?.let { maybeShowExoPlayerHdrFormatOverlay(it) }
+                        }
+                    }
                 }
             }
             return
@@ -268,10 +278,18 @@ internal suspend fun PlayerRuntimeController.runAfrPreflightIfEnabled(
                     displayModeInfo = DisplayModeInfo(
                         width = result.appliedMode.physicalWidth,
                         height = result.appliedMode.physicalHeight,
-                        refreshRate = result.appliedMode.refreshRate
+                        refreshRate = result.appliedMode.refreshRate,
+                        hdrFormat = currentResolvedHdrFormatLabel
                     ),
                     showDisplayModeInfo = true
                 )
+            }
+            if (exoFirstFrameReachedForHdrOverlay && currentResolvedHdrFormatLabel == null) {
+                withContext(Dispatchers.Main) {
+                    if (!isStale()) {
+                        _exoPlayer?.let { maybeShowExoPlayerHdrFormatOverlay(it) }
+                    }
+                }
             }
         }
     } finally {
@@ -287,30 +305,44 @@ internal suspend fun PlayerRuntimeController.runAfrPreflightIfEnabled(
 @UnstableApi
 internal fun PlayerRuntimeController.maybeShowExoPlayerHdrFormatOverlay(
     player: ExoPlayer,
-    playerSettings: PlayerSettings
+    playerSettings: PlayerSettings? = null
 ) {
-    if (!hdrFormatOverlayEnabled || !playerSettings.hdrFormatOverlayEnabled) return
-    if (hdrFormatOverlayShownForCurrentStream) return
-    hdrFormatOverlayShownForCurrentStream = true
+    if (!hdrFormatOverlayEnabled || playerSettings?.hdrFormatOverlayEnabled == false) return
+    if (!exoFirstFrameReachedForHdrOverlay) return
 
     val activity = currentHostActivity()
     val displayCaps = EffectiveHdrFormatResolver.readDisplayHdrCapabilities(context, activity)
     val videoFormat = player.videoFormat
-    val mimeType = videoFormat?.sampleMimeType ?: currentVideoTrackMimeType
-    val codecs = videoFormat?.codecs ?: currentVideoTrackCodecs
-    val colorTransfer = videoFormat?.colorInfo?.colorTransfer
-        ?.takeIf { it != Format.NO_VALUE }
+    val inputFormat = currentVideoInputFormat
+    val mimeType = videoFormat?.sampleMimeType
+        ?: inputFormat?.sampleMimeType
+        ?: currentVideoTrackMimeType
+    val codecs = videoFormat?.codecs
+        ?: inputFormat?.codecs
+        ?: currentVideoTrackCodecs
+    val colorTransfer = videoFormat?.effectiveColorTransfer()
+        ?: inputFormat?.effectiveColorTransfer()
         ?: currentVideoTrackColorTransfer
     val decoderName = currentVideoDecoderName
     val isSwDecoder = decoderName != null &&
         isSoftwareVideoDecoderName(decoderName, softwareOnlyDecoderNames)
     val decoderSupportsDv = EffectiveHdrFormatResolver.decoderSupportsDolbyVision(decoderName)
-    val dvStrippedToBaseLayer = isMapDv7ToHevcActiveForCurrentPlayback ||
-        currentEffectiveDv7Mode == Dv7HandlingMode.HDR10_BASE_LAYER ||
-        currentEffectiveDv7Mode == Dv7HandlingMode.STRIP_DV
+    val dvSourceProfile = DolbyVisionConversionStats.getLastSourceProfile()
+        ?: DolbyVisionConversionStats.getLastRpuMetadata()?.profile
+    val dvBlSignalCompatibilityId = DolbyVisionConversionStats.getLastBlSignalCompatibilityId()
+    val effectiveDvProfile = dvSourceProfile ?: EffectiveHdrFormatResolver.parseDvProfile(codecs)
+    val isDv5PlayedOnDvDecoder = effectiveDvProfile == 5 &&
+        mimeType.equals(MimeTypes.VIDEO_DOLBY_VISION, ignoreCase = true) &&
+        decoderSupportsDv == true &&
+        currentEffectiveDv7Mode != Dv7HandlingMode.STRIP_DV
+    val dvStrippedToBaseLayer = !isDv5PlayedOnDvDecoder && (
+        mimeType.equals(MimeTypes.VIDEO_H265, ignoreCase = true) ||
+            currentEffectiveDv7Mode == Dv7HandlingMode.STRIP_DV ||
+            DolbyVisionCompatibility.isHdr10BaseLayerModeActive() ||
+            (isMapDv7ToHevcActiveForCurrentPlayback && effectiveDvProfile == 7)
+        )
     val dvConversionOccurred = DoviBridge.getConversionSuccessCount() > 0L ||
         DolbyVisionConversionStats.getCodecStringRewriteCount() > 0L
-    val dvSourceProfile = DolbyVisionConversionStats.getLastSourceProfile()
     val hdr10PlusDetected = Hdr10PlusDetectionStats.isDetected()
 
     val resolved = EffectiveHdrFormatResolver.resolveExoPlayer(
@@ -324,29 +356,34 @@ internal fun PlayerRuntimeController.maybeShowExoPlayerHdrFormatOverlay(
             dvStrippedToBaseLayer = dvStrippedToBaseLayer,
             dvConversionOccurred = dvConversionOccurred,
             dvSourceProfile = dvSourceProfile,
+            dvBlSignalCompatibilityId = dvBlSignalCompatibilityId,
             hdr10PlusBitstreamDetected = hdr10PlusDetected,
             stripHdr10PlusSei = currentStripHdr10PlusSei
         )
     )
+    if (resolved != null && resolved.displayLabel == currentResolvedHdrFormatLabel) {
+        return
+    }
     Log.i(
         PlayerRuntimeController.TAG,
         "HDR_OVERLAY: engine=EXO resolved=${resolved?.displayLabel ?: "none"} " +
+            "prev=${currentResolvedHdrFormatLabel ?: "none"} " +
             "display(known=${displayCaps.known},dv=${displayCaps.supportsDolbyVision}," +
             "hdr10+=${displayCaps.supportsHdr10Plus},hdr10=${displayCaps.supportsHdr10},hlg=${displayCaps.supportsHlg}) " +
             "mime=$mimeType codecs=$codecs transfer=$colorTransfer " +
             "decoder=$decoderName sw=$isSwDecoder dvDec=$decoderSupportsDv " +
             "dvStrip=$dvStrippedToBaseLayer dvConv=$dvConversionOccurred " +
+            "dvProfile=$effectiveDvProfile blCompat=$dvBlSignalCompatibilityId " +
             "hdr10+Bits=$hdr10PlusDetected stripHdr10+=$currentStripHdr10PlusSei"
     )
     if (resolved == null) return
+    currentResolvedHdrFormatLabel = resolved.displayLabel
     publishHdrFormatToDisplayModeOverlay(resolved.displayLabel, activity)
 }
 
 @UnstableApi
 internal fun PlayerRuntimeController.maybeShowMpvHdrFormatOverlay(view: NuvioMpvSurfaceView) {
     if (!hdrFormatOverlayEnabled) return
-    if (hdrFormatOverlayShownForCurrentStream) return
-    hdrFormatOverlayShownForCurrentStream = true
 
     val activity = currentHostActivity()
     val displayCaps = EffectiveHdrFormatResolver.readDisplayHdrCapabilities(context, activity)
@@ -358,12 +395,16 @@ internal fun PlayerRuntimeController.maybeShowMpvHdrFormatOverlay(view: NuvioMpv
             videoOutGamma = videoOutGamma
         )
     )
+    if (resolved != null && resolved.displayLabel == currentResolvedHdrFormatLabel) {
+        return
+    }
     Log.i(
         PlayerRuntimeController.TAG,
         "HDR_OVERLAY: engine=MPV resolved=${resolved?.displayLabel ?: "none"} " +
             "targetColorspaceHint=$targetColorspaceHint videoOutGamma=$videoOutGamma"
     )
     if (resolved == null) return
+    currentResolvedHdrFormatLabel = resolved.displayLabel
     publishHdrFormatToDisplayModeOverlay(resolved.displayLabel, activity)
 }
 
