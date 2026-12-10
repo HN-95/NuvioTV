@@ -20,7 +20,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,6 +71,7 @@ fun HdrBadgeOverlay(
     val enterOffsetPx = remember(density) { with(density) { 22.dp.toPx() } }
     val exitOffsetPx = remember(density) { with(density) { 10.dp.toPx() } }
 
+    var isRendered by remember { mutableStateOf(false) }
     val alpha = remember { Animatable(0f) }
     val translateX = remember { Animatable(enterOffsetPx) }
     val scale = remember { Animatable(0.93f) }
@@ -82,11 +85,15 @@ fun HdrBadgeOverlay(
 
     LaunchedEffect(isVisible, format) {
         if (isVisible) {
-            if (alpha.value < 1f) {
+            if (!isRendered) {
+                alpha.snapTo(0f)
                 translateX.snapTo(enterOffsetPx)
                 scale.snapTo(0.93f)
                 sheenProgress.snapTo(-0.5f)
+                isRendered = true
+            }
 
+            if (alpha.value < 1f) {
                 val enterAlpha = launch {
                     alpha.animateTo(1f, tween(durationMillis = 300, easing = FastOutSlowInEasing))
                 }
@@ -123,8 +130,10 @@ fun HdrBadgeOverlay(
             exitSlide.join()
             exitScale.join()
 
+            isRendered = false
             onAnimationComplete()
         } else {
+            isRendered = false
             alpha.snapTo(0f)
             translateX.snapTo(enterOffsetPx)
             scale.snapTo(0.93f)
@@ -132,11 +141,11 @@ fun HdrBadgeOverlay(
         }
     }
 
-    if (alpha.value <= 0f) return
+    if (!isRendered) return
 
     HdrBadgeCard(
         format = format,
-        sheenProgress = sheenProgress.value,
+        sheenProgress = { sheenProgress.value },
         modifier = modifier
             .padding(top = topPadding, end = NuvioTheme.spacing.xxl)
             .graphicsLayer {
@@ -151,7 +160,7 @@ fun HdrBadgeOverlay(
 @Composable
 internal fun HdrBadgeCard(
     format: EffectiveHdrFormat,
-    sheenProgress: Float = -0.5f,
+    sheenProgress: () -> Float = { -0.5f },
     modifier: Modifier = Modifier
 ) {
     val isHdr10Plus = format == EffectiveHdrFormat.HDR10_PLUS
@@ -172,9 +181,10 @@ internal fun HdrBadgeCard(
                     end = Offset(x = size.width - size.height * 0.35f, y = 1.dp.toPx()),
                     strokeWidth = 0.75.dp.toPx()
                 )
-                // One-shot diagonal sheen sweep on entrance
-                if (sheenProgress in -0.35f..1.35f) {
-                    val centerX = size.width * sheenProgress
+                // One-shot diagonal sheen sweep on entrance (read deferred to Draw phase)
+                val sheen = sheenProgress()
+                if (sheen in -0.35f..1.35f) {
+                    val centerX = size.width * sheen
                     val bandWidth = size.width * 0.42f
                     drawRect(
                         brush = Brush.linearGradient(
@@ -232,9 +242,9 @@ private fun HdrBadgeCardsPreview() {
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.End
     ) {
-        HdrBadgeCard(format = EffectiveHdrFormat.DOLBY_VISION, sheenProgress = 0.45f)
-        HdrBadgeCard(format = EffectiveHdrFormat.HDR10_PLUS, sheenProgress = 0.45f)
-        HdrBadgeCard(format = EffectiveHdrFormat.HDR, sheenProgress = 0.45f)
-        HdrBadgeCard(format = EffectiveHdrFormat.HLG, sheenProgress = 0.45f)
+        HdrBadgeCard(format = EffectiveHdrFormat.DOLBY_VISION, sheenProgress = { 0.45f })
+        HdrBadgeCard(format = EffectiveHdrFormat.HDR10_PLUS, sheenProgress = { 0.45f })
+        HdrBadgeCard(format = EffectiveHdrFormat.HDR, sheenProgress = { 0.45f })
+        HdrBadgeCard(format = EffectiveHdrFormat.HLG, sheenProgress = { 0.45f })
     }
 }
