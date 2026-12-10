@@ -17,6 +17,7 @@ import com.nuvio.tv.core.player.Hdr10PlusDetectionStats
 import com.nuvio.tv.core.player.dvmkv.DolbyVisionCompatibility
 import com.nuvio.tv.data.local.Dv7HandlingMode
 import com.nuvio.tv.data.local.FrameRateMatchingMode
+import com.nuvio.tv.data.local.HdrFormatOverlayStyle
 import com.nuvio.tv.data.local.PlayerSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -138,7 +139,11 @@ internal suspend fun PlayerRuntimeController.runAfrPreflightIfEnabled(
                             width = result.appliedMode.physicalWidth,
                             height = result.appliedMode.physicalHeight,
                             refreshRate = result.appliedMode.refreshRate,
-                            hdrFormat = currentResolvedHdrFormatLabel
+                            hdrFormat = if (hdrFormatOverlayStyle == HdrFormatOverlayStyle.SIDE_PANEL) {
+                                currentResolvedHdrFormatLabel
+                            } else {
+                                null
+                            }
                         ),
                         showDisplayModeInfo = true
                     )
@@ -280,7 +285,11 @@ internal suspend fun PlayerRuntimeController.runAfrPreflightIfEnabled(
                         width = result.appliedMode.physicalWidth,
                         height = result.appliedMode.physicalHeight,
                         refreshRate = result.appliedMode.refreshRate,
-                        hdrFormat = currentResolvedHdrFormatLabel
+                        hdrFormat = if (hdrFormatOverlayStyle == HdrFormatOverlayStyle.SIDE_PANEL) {
+                            currentResolvedHdrFormatLabel
+                        } else {
+                            null
+                        }
                     ),
                     showDisplayModeInfo = true
                 )
@@ -391,7 +400,11 @@ internal fun PlayerRuntimeController.maybeShowExoPlayerHdrFormatOverlay(
     )
     if (resolved == null) return
     currentResolvedHdrFormatLabel = resolved.displayLabel
-    publishHdrFormatToDisplayModeOverlay(resolved.displayLabel, activity)
+    publishHdrFormatOverlay(
+        format = resolved,
+        activity = activity,
+        style = playerSettings?.hdrFormatOverlayStyle ?: hdrFormatOverlayStyle
+    )
 }
 
 @UnstableApi
@@ -418,13 +431,29 @@ internal fun PlayerRuntimeController.maybeShowMpvHdrFormatOverlay(view: NuvioMpv
     )
     if (resolved == null) return
     currentResolvedHdrFormatLabel = resolved.displayLabel
-    publishHdrFormatToDisplayModeOverlay(resolved.displayLabel, activity)
+    publishHdrFormatOverlay(
+        format = resolved,
+        activity = activity,
+        style = hdrFormatOverlayStyle
+    )
 }
 
-private fun PlayerRuntimeController.publishHdrFormatToDisplayModeOverlay(
-    hdrLabel: String,
-    activity: Activity?
+private fun PlayerRuntimeController.publishHdrFormatOverlay(
+    format: EffectiveHdrFormat,
+    activity: Activity?,
+    style: HdrFormatOverlayStyle
 ) {
+    if (style == HdrFormatOverlayStyle.TV_BADGE_POPUP) {
+        _uiState.update { state ->
+            state.copy(
+                hdrBadgeFormat = format,
+                showHdrBadgeOverlay = true
+            )
+        }
+        return
+    }
+
+    val hdrLabel = format.displayLabel
     val activeMode = readCurrentDisplayMode(activity)
     _uiState.update { state ->
         val existing = state.displayModeInfo

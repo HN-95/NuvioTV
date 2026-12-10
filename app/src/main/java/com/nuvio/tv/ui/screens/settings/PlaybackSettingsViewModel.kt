@@ -224,6 +224,10 @@ class PlaybackSettingsViewModel @Inject constructor(
         playerSettingsDataStore.setHdrFormatOverlayEnabled(enabled)
     }
 
+    suspend fun setHdrFormatOverlayStyle(style: com.nuvio.tv.data.local.HdrFormatOverlayStyle) {
+        playerSettingsDataStore.setHdrFormatOverlayStyle(style)
+    }
+
     suspend fun disableAfrAndResolution() {
         playerSettingsDataStore.setFrameRateMatchingMode(FrameRateMatchingMode.OFF)
         playerSettingsDataStore.setResolutionMatchingEnabled(false)

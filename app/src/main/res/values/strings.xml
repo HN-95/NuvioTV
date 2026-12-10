@@ -846,7 +846,12 @@
     <string name="playback_resolution_matching_sub">Allow display mode changes to match video resolution.</string>
     <string name="playback_resolution_matching_unsupported_sub">Display reports only one resolution; matching may have no effect.</string>
     <string name="playback_hdr_format_overlay">HDR format indicator</string>
-    <string name="playback_hdr_format_overlay_sub">Show the active HDR format (HDR, HDR10+, Dolby Vision) in the display info popup when playback starts.</string>
+    <string name="playback_hdr_format_overlay_sub">Show the active HDR format (HDR, HDR10+, Dolby Vision) when playback starts.</string>
+    <string name="playback_hdr_format_overlay_style">HDR indicator style</string>
+    <string name="playback_hdr_format_overlay_style_side_panel">Playback side panel</string>
+    <string name="playback_hdr_format_overlay_style_side_panel_desc">Show the HDR format alongside refresh rate and resolution in the display info side panel.</string>
+    <string name="playback_hdr_format_overlay_style_tv_badge">TV badge popup</string>
+    <string name="playback_hdr_format_overlay_style_tv_badge_desc">Show a floating TV-style logo badge for Dolby Vision, HDR10+, HDR, or HLG in the top-right corner.</string>
     <string name="playback_afr_capability_unsupported_title">Some settings may not work</string>
     <string name="playback_afr_capability_both_problem_body">Auto Frame Rate and resolution matching are both enabled, but your display reports only one refresh rate and one resolution. Neither may take effect, and it is recommended to disable both.</string>
     <string name="playback_afr_capability_only_afr_unsupported_body">Auto Frame Rate is enabled but your display reports only one refresh rate. Switching may have no effect, and it is recommended to disable.</string>

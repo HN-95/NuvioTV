@@ -559,6 +559,7 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             skipIntroEnabled = settings.skipIntroEnabled
             parentalGuideEnabled = settings.parentalGuideEnabled
             hdrFormatOverlayEnabled = settings.hdrFormatOverlayEnabled
+            hdrFormatOverlayStyle = settings.hdrFormatOverlayStyle
             autoSkipSegmentTypes = settings.autoSkipSegmentTypes
             playerSettingsInitialized = true
 

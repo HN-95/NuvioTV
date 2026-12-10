@@ -2273,6 +2273,9 @@ fun PlayerRuntimeController.onEvent(
         PlayerEvent.OnHideDisplayModeInfo -> {
             _uiState.update { it.copy(showDisplayModeInfo = false) }
         }
+        PlayerEvent.OnHideHdrBadge -> {
+            _uiState.update { it.copy(showHdrBadgeOverlay = false) }
+        }
         PlayerEvent.OnDismissPauseOverlay -> {
             cancelPauseOverlay()
         }

@@ -582,6 +582,8 @@ class PlayerRuntimeController(
     internal var skipIntroEnabled: Boolean = true
     internal var parentalGuideEnabled: Boolean = false
     internal var hdrFormatOverlayEnabled: Boolean = true
+    internal var hdrFormatOverlayStyle: com.nuvio.tv.data.local.HdrFormatOverlayStyle =
+        com.nuvio.tv.data.local.HdrFormatOverlayStyle.SIDE_PANEL
     internal var currentResolvedHdrFormatLabel: String? = null
     internal var exoFirstFrameReachedForHdrOverlay: Boolean = false
     internal var currentVideoInputFormat: Format? = null

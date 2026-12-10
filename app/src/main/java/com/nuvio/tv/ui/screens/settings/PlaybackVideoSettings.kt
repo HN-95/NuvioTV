@@ -41,6 +41,7 @@ import com.nuvio.tv.R
 import com.nuvio.tv.core.player.DisplayCapabilities
 import com.nuvio.tv.data.local.Dv7HandlingMode
 import com.nuvio.tv.data.local.FrameRateMatchingMode
+import com.nuvio.tv.data.local.HdrFormatOverlayStyle
 import com.nuvio.tv.data.local.MpvHardwareDecodeMode
 import com.nuvio.tv.data.local.PlayerPreference
 import com.nuvio.tv.data.local.PlayerSettings
@@ -105,6 +106,15 @@ internal fun PlaybackVideoSection(
         onToggle = { onUpdate { setHdrFormatOverlayEnabled(!settings.hdrFormatOverlayEnabled) } },
         enabled = enabled
     )
+    if (settings.hdrFormatOverlayEnabled) {
+        SettingsActionRow(
+            title = stringResource(R.string.playback_hdr_format_overlay_style),
+            subtitle = null,
+            value = hdrFormatOverlayStyleLabel(settings.hdrFormatOverlayStyle),
+            enabled = enabled,
+            onClick = { onOpenDialog(PlaybackDialog.HDR_FORMAT_OVERLAY_STYLE) }
+        )
+    }
 
     if (settings.usesExoPlayerEngine) {
         val dv81Conversion = settings.dv7HandlingMode == Dv7HandlingMode.DV81_LIBDOVI
@@ -201,6 +211,12 @@ private fun frameRateMatchingLabel(mode: FrameRateMatchingMode): String = when (
     FrameRateMatchingMode.OFF -> stringResource(R.string.playback_afr_off)
     FrameRateMatchingMode.START -> stringResource(R.string.playback_afr_on_start)
     FrameRateMatchingMode.START_STOP -> stringResource(R.string.playback_afr_on_start_stop)
+}
+
+@Composable
+private fun hdrFormatOverlayStyleLabel(style: HdrFormatOverlayStyle): String = when (style) {
+    HdrFormatOverlayStyle.SIDE_PANEL -> stringResource(R.string.playback_hdr_format_overlay_style_side_panel)
+    HdrFormatOverlayStyle.TV_BADGE_POPUP -> stringResource(R.string.playback_hdr_format_overlay_style_tv_badge)
 }
 
 @Composable
@@ -316,6 +332,14 @@ internal fun VideoSettingsDialogs(
             },
             onDismiss = onDismiss
         )
+        PlaybackDialog.HDR_FORMAT_OVERLAY_STYLE -> HdrFormatOverlayStyleDialog(
+            selectedStyle = settings.hdrFormatOverlayStyle,
+            onStyleSelected = { style ->
+                onUpdate { setHdrFormatOverlayStyle(style) }
+                onDismiss()
+            },
+            onDismiss = onDismiss
+        )
         PlaybackDialog.DV7_HANDLING_MODE -> Dv7HandlingModeDialog(
             selectedMode = settings.dv7HandlingMode,
             onModeSelected = { mode ->
@@ -368,6 +392,36 @@ private fun FrameRateMatchingDialog(
         onDismiss = onDismiss,
         width = 460.dp,
         maxHeight = 320.dp
+    )
+}
+
+@Composable
+private fun HdrFormatOverlayStyleDialog(
+    selectedStyle: HdrFormatOverlayStyle,
+    onStyleSelected: (HdrFormatOverlayStyle) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val options = listOf(
+        SettingsPickerOption(
+            HdrFormatOverlayStyle.SIDE_PANEL,
+            stringResource(R.string.playback_hdr_format_overlay_style_side_panel),
+            stringResource(R.string.playback_hdr_format_overlay_style_side_panel_desc)
+        ),
+        SettingsPickerOption(
+            HdrFormatOverlayStyle.TV_BADGE_POPUP,
+            stringResource(R.string.playback_hdr_format_overlay_style_tv_badge),
+            stringResource(R.string.playback_hdr_format_overlay_style_tv_badge_desc)
+        )
+    )
+
+    SettingsSingleChoiceDialog(
+        title = stringResource(R.string.playback_hdr_format_overlay_style),
+        options = options,
+        selectedValue = selectedStyle,
+        onOptionSelected = onStyleSelected,
+        onDismiss = onDismiss,
+        width = 460.dp,
+        maxHeight = 280.dp
     )
 }
 

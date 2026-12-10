@@ -322,6 +322,8 @@ internal fun PlayerRuntimeController.initializePlayer(
             )
             resolveClipPlaylist(url = url, headers = headers, engine = effectiveInternalPlayerEngine)
 
+            hdrFormatOverlayEnabled = playerSettings.hdrFormatOverlayEnabled
+            hdrFormatOverlayStyle = playerSettings.hdrFormatOverlayStyle
             currentResolvedHdrFormatLabel = null
             exoFirstFrameReachedForHdrOverlay = false
             currentVideoInputFormat = null
@@ -2326,7 +2328,9 @@ internal fun PlayerRuntimeController.resetLoadingOverlayForNewStream() {
             loadingIssueReportVisible = false,
             loadingIssueElapsedMs = 0L,
             loadingProgress = null,
-            isHdrVideo = false
+            isHdrVideo = false,
+            hdrBadgeFormat = null,
+            showHdrBadgeOverlay = false
         )
     }
 }

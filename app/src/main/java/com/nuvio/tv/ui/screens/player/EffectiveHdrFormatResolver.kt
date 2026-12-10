@@ -11,7 +11,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import java.util.Locale
 
-internal enum class EffectiveHdrFormat(val displayLabel: String) {
+enum class EffectiveHdrFormat(val displayLabel: String) {
     DOLBY_VISION("Dolby Vision"),
     HDR10_PLUS("HDR10+"),
     HDR("HDR"),

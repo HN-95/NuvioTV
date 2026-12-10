@@ -324,6 +324,11 @@ enum class NightMode(val settingValue: String) {
     }
 }
 
+enum class HdrFormatOverlayStyle {
+    SIDE_PANEL,
+    TV_BADGE_POPUP
+}
+
 /**
  * Data class representing player settings
  */
@@ -386,6 +391,7 @@ data class PlayerSettings(
     val frameRateMatchingMode: FrameRateMatchingMode = FrameRateMatchingMode.OFF,
     val resolutionMatchingEnabled: Boolean = false,
     val hdrFormatOverlayEnabled: Boolean = true,
+    val hdrFormatOverlayStyle: HdrFormatOverlayStyle = HdrFormatOverlayStyle.SIDE_PANEL,
     // Stream selection settings
     val streamAutoPlayMode: StreamAutoPlayMode = StreamAutoPlayMode.MANUAL,
     val streamAutoPlaySource: StreamAutoPlaySource = StreamAutoPlaySource.ALL_SOURCES,
@@ -740,6 +746,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val frameRateMatchingModeKey = stringPreferencesKey("frame_rate_matching_mode")
     private val resolutionMatchingEnabledKey = booleanPreferencesKey("resolution_matching_enabled")
     private val hdrFormatOverlayEnabledKey = booleanPreferencesKey("hdr_format_overlay_enabled")
+    private val hdrFormatOverlayStyleKey = stringPreferencesKey("hdr_format_overlay_style")
     private val streamAutoPlayModeKey = stringPreferencesKey("stream_auto_play_mode")
     private val streamAutoPlaySourceKey = stringPreferencesKey("stream_auto_play_source")
     private val streamAutoPlaySelectedAddonsKey = stringSetPreferencesKey("stream_auto_play_selected_addons")
@@ -1162,6 +1169,9 @@ class PlayerSettingsDataStore @Inject constructor(
                 } ?: if (prefs[frameRateMatchingKey] == true) FrameRateMatchingMode.START_STOP else FrameRateMatchingMode.OFF,
                 resolutionMatchingEnabled = prefs[resolutionMatchingEnabledKey] ?: false,
                 hdrFormatOverlayEnabled = prefs[hdrFormatOverlayEnabledKey] ?: true,
+                hdrFormatOverlayStyle = prefs[hdrFormatOverlayStyleKey]?.let {
+                    runCatching { HdrFormatOverlayStyle.valueOf(it) }.getOrNull()
+                } ?: HdrFormatOverlayStyle.SIDE_PANEL,
                 streamAutoPlayMode = prefs[streamAutoPlayModeKey]?.let {
                     runCatching { StreamAutoPlayMode.valueOf(it) }.getOrDefault(StreamAutoPlayMode.MANUAL)
                 } ?: StreamAutoPlayMode.MANUAL,
@@ -1560,6 +1570,12 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setHdrFormatOverlayEnabled(enabled: Boolean) {
         store().edit { prefs ->
             prefs[hdrFormatOverlayEnabledKey] = enabled
+        }
+    }
+
+    suspend fun setHdrFormatOverlayStyle(style: HdrFormatOverlayStyle) {
+        store().edit { prefs ->
+            prefs[hdrFormatOverlayStyleKey] = style.name
         }
     }
 

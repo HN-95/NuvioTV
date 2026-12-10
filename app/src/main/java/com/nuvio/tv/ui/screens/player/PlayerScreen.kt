@@ -1630,17 +1630,29 @@ fun PlayerScreen(
                 .then(playerControlsDim)
         )
 
-        DisplayModeOverlay(
-            info = uiState.displayModeInfo,
-            isVisible = uiState.showDisplayModeInfo,
-            onAnimationComplete = {
-                viewModel.onEvent(PlayerEvent.OnHideDisplayModeInfo)
-            },
+        Column(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .zIndex(2.2f)
-                .then(playerControlsDim)
-        )
+                .then(playerControlsDim),
+            horizontalAlignment = Alignment.End
+        ) {
+            DisplayModeOverlay(
+                info = uiState.displayModeInfo,
+                isVisible = uiState.showDisplayModeInfo,
+                onAnimationComplete = {
+                    viewModel.onEvent(PlayerEvent.OnHideDisplayModeInfo)
+                }
+            )
+            HdrBadgeOverlay(
+                format = uiState.hdrBadgeFormat,
+                isVisible = uiState.showHdrBadgeOverlay,
+                hasDisplayModeAbove = uiState.showDisplayModeInfo && uiState.displayModeInfo != null,
+                onAnimationComplete = {
+                    viewModel.onEvent(PlayerEvent.OnHideHdrBadge)
+                }
+            )
+        }
 
         val showClockOverlay = uiState.showControls &&
             uiState.osdClockEnabled &&
@@ -1656,6 +1668,7 @@ fun PlayerScreen(
             !(uiState.showSpeedDialog || uiState.showDiscTitlesDialog) &&
             !uiState.showMoreDialog &&
             !uiState.showDisplayModeInfo &&
+            !uiState.showHdrBadgeOverlay &&
             !postPlayRecommendationState.isVisible
 
         AnimatedVisibility(
