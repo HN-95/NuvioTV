@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import android.view.Display
+import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -307,6 +308,9 @@ internal fun PlayerRuntimeController.maybeShowExoPlayerHdrFormatOverlay(
     player: ExoPlayer,
     playerSettings: PlayerSettings? = null
 ) {
+    if (hasBitstreamOrDecoderHdrSignal() && !_uiState.value.isHdrVideo) {
+        _uiState.update { it.copy(isHdrVideo = true) }
+    }
     if (!hdrFormatOverlayEnabled || playerSettings?.hdrFormatOverlayEnabled == false) return
     if (!exoFirstFrameReachedForHdrOverlay) return
 
@@ -320,9 +324,16 @@ internal fun PlayerRuntimeController.maybeShowExoPlayerHdrFormatOverlay(
     val codecs = videoFormat?.codecs
         ?: inputFormat?.codecs
         ?: currentVideoTrackCodecs
-    val colorTransfer = videoFormat?.effectiveColorTransfer()
+    val formatColorTransfer = videoFormat?.effectiveColorTransfer()
         ?: inputFormat?.effectiveColorTransfer()
         ?: currentVideoTrackColorTransfer
+    val decoderOutputTransfer = currentDecoderOutputColorTransfer
+    val colorTransfer = when {
+        decoderOutputTransfer == C.COLOR_TRANSFER_ST2084 ||
+            decoderOutputTransfer == C.COLOR_TRANSFER_HLG -> decoderOutputTransfer
+        formatColorTransfer != null -> formatColorTransfer
+        else -> decoderOutputTransfer
+    }
     val decoderName = currentVideoDecoderName
     val isSwDecoder = decoderName != null &&
         isSoftwareVideoDecoderName(decoderName, softwareOnlyDecoderNames)
@@ -343,7 +354,8 @@ internal fun PlayerRuntimeController.maybeShowExoPlayerHdrFormatOverlay(
         )
     val dvConversionOccurred = DoviBridge.getConversionSuccessCount() > 0L ||
         DolbyVisionConversionStats.getCodecStringRewriteCount() > 0L
-    val hdr10PlusDetected = Hdr10PlusDetectionStats.isDetected()
+    val hdr10PlusDetected = Hdr10PlusDetectionStats.isDetected() ||
+        currentDecoderOutputHasHdr10PlusInfo
 
     val resolved = EffectiveHdrFormatResolver.resolveExoPlayer(
         ExoPlayerHdrInput(
@@ -371,6 +383,7 @@ internal fun PlayerRuntimeController.maybeShowExoPlayerHdrFormatOverlay(
             "display(known=${displayCaps.known},dv=${displayCaps.supportsDolbyVision}," +
             "hdr10+=${displayCaps.supportsHdr10Plus},hdr10=${displayCaps.supportsHdr10},hlg=${displayCaps.supportsHlg}) " +
             "mime=$mimeType codecs=$codecs transfer=$colorTransfer " +
+            "decOutTransfer=$decoderOutputTransfer decHdr10+=$currentDecoderOutputHasHdr10PlusInfo " +
             "decoder=$decoderName sw=$isSwDecoder dvDec=$decoderSupportsDv " +
             "dvStrip=$dvStrippedToBaseLayer dvConv=$dvConversionOccurred " +
             "dvProfile=$effectiveDvProfile blCompat=$dvBlSignalCompatibilityId " +

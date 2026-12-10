@@ -1630,6 +1630,7 @@ public class MatroskaExtractor implements Extractor {
         assertInTrackEntry(id);
         int colorTransfer = ColorInfo.isoTransferCharacteristicsToColorTransfer((int) value);
         if (colorTransfer != Format.NO_VALUE) {
+          currentTrack.hasColorInfo = true;
           currentTrack.colorTransfer = colorTransfer;
         }
         break;

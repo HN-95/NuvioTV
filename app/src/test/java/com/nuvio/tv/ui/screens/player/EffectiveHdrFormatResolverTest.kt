@@ -1,10 +1,12 @@
 package com.nuvio.tv.ui.screens.player
 
+import android.media.MediaFormat
 import androidx.media3.common.C
 import androidx.media3.common.ColorInfo
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import com.nuvio.tv.core.player.HevcHdr10PlusStripper
+import java.nio.ByteBuffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -537,5 +539,89 @@ class EffectiveHdrFormatResolverTest {
         assertEquals(C.COLOR_TRANSFER_ST2084, withStaticHdr.effectiveColorTransfer())
         assertEquals(C.COLOR_TRANSFER_SDR, sdrWithoutStaticHdr.effectiveColorTransfer())
         assertNull(unknownWithoutColorInfo.effectiveColorTransfer())
+    }
+
+    @Test
+    fun `Format effectiveColorTransfer parses AV1 and VP9 codec string transfer characteristics`() {
+        val av1Pq = Format.Builder()
+            .setSampleMimeType(MimeTypes.VIDEO_AV1)
+            .setCodecs("av01.0.12M.10.0.110.09.16.09.0")
+            .build()
+        val av1Hlg = Format.Builder()
+            .setSampleMimeType(MimeTypes.VIDEO_AV1)
+            .setCodecs("av01.0.12M.10.0.110.09.18.09.0")
+            .build()
+        val av1Sdr = Format.Builder()
+            .setSampleMimeType(MimeTypes.VIDEO_AV1)
+            .setCodecs("av01.0.08M.08.0.110.01.01.01.0")
+            .build()
+        val vp9Pq = Format.Builder()
+            .setSampleMimeType(MimeTypes.VIDEO_VP9)
+            .setCodecs("vp09.02.51.10.01.09.16.09.00")
+            .build()
+        val vp9Hlg = Format.Builder()
+            .setSampleMimeType(MimeTypes.VIDEO_VP9)
+            .setCodecs("vp09.02.51.10.01.09.18.09.00")
+            .build()
+        val vp9Sdr = Format.Builder()
+            .setSampleMimeType(MimeTypes.VIDEO_VP9)
+            .setCodecs("vp09.00.41.08.01.01.01.01.00")
+            .build()
+
+        assertEquals(C.COLOR_TRANSFER_ST2084, av1Pq.effectiveColorTransfer())
+        assertTrue(av1Pq.isHdrVideoFormat())
+        assertEquals(C.COLOR_TRANSFER_HLG, av1Hlg.effectiveColorTransfer())
+        assertTrue(av1Hlg.isHdrVideoFormat())
+        assertEquals(C.COLOR_TRANSFER_SDR, av1Sdr.effectiveColorTransfer())
+        assertFalse(av1Sdr.isHdrVideoFormat())
+
+        assertEquals(C.COLOR_TRANSFER_ST2084, vp9Pq.effectiveColorTransfer())
+        assertTrue(vp9Pq.isHdrVideoFormat())
+        assertEquals(C.COLOR_TRANSFER_HLG, vp9Hlg.effectiveColorTransfer())
+        assertTrue(vp9Hlg.isHdrVideoFormat())
+        assertEquals(C.COLOR_TRANSFER_SDR, vp9Sdr.effectiveColorTransfer())
+        assertFalse(vp9Sdr.isHdrVideoFormat())
+    }
+
+    @Test
+    fun `DecoderOutputHdrMetadata and MediaFormat transfer helpers detect HDR without false positives`() {
+        assertEquals(C.COLOR_TRANSFER_ST2084, mapMediaFormatColorTransfer(MediaFormat.COLOR_TRANSFER_ST2084))
+        assertEquals(C.COLOR_TRANSFER_HLG, mapMediaFormatColorTransfer(MediaFormat.COLOR_TRANSFER_HLG))
+        assertEquals(C.COLOR_TRANSFER_SDR, mapMediaFormatColorTransfer(MediaFormat.COLOR_TRANSFER_SDR_VIDEO))
+        assertNull(mapMediaFormatColorTransfer(0))
+
+        val pqMeta = DecoderOutputHdrMetadata(colorTransfer = C.COLOR_TRANSFER_ST2084)
+        assertTrue(pqMeta.isHdr)
+        assertEquals(C.COLOR_TRANSFER_ST2084, pqMeta.effectiveColorTransfer)
+
+        val hlgMeta = DecoderOutputHdrMetadata(colorTransfer = C.COLOR_TRANSFER_HLG)
+        assertTrue(hlgMeta.isHdr)
+        assertEquals(C.COLOR_TRANSFER_HLG, hlgMeta.effectiveColorTransfer)
+
+        val staticInfoOnlyMeta = DecoderOutputHdrMetadata(hasHdrStaticInfo = true)
+        assertTrue(staticInfoOnlyMeta.isHdr)
+        assertEquals(C.COLOR_TRANSFER_ST2084, staticInfoOnlyMeta.effectiveColorTransfer)
+
+        val hdr10PlusMeta = DecoderOutputHdrMetadata(hasHdr10PlusInfo = true)
+        assertTrue(hdr10PlusMeta.isHdr)
+        assertEquals(C.COLOR_TRANSFER_ST2084, hdr10PlusMeta.effectiveColorTransfer)
+
+        val sdrMeta = DecoderOutputHdrMetadata(colorTransfer = C.COLOR_TRANSFER_SDR)
+        assertFalse(sdrMeta.isHdr)
+        assertEquals(C.COLOR_TRANSFER_SDR, sdrMeta.effectiveColorTransfer)
+
+        val emptyMeta = DecoderOutputHdrMetadata()
+        assertFalse(emptyMeta.isHdr)
+        assertNull(emptyMeta.effectiveColorTransfer)
+
+        // Read-only ByteBuffer check must ignore all-zero buffers and preserve buffer position.
+        val zeroBuf = ByteBuffer.wrap(ByteArray(25))
+        assertFalse(hasNonZeroBytes(zeroBuf))
+        assertEquals(0, zeroBuf.position())
+
+        val hdrBuf = ByteBuffer.wrap(byteArrayOf(0, 0, 1, 0))
+        hdrBuf.position(1)
+        assertTrue(hasNonZeroBytes(hdrBuf))
+        assertEquals(1, hdrBuf.position())
     }
 }

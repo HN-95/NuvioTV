@@ -1,14 +1,18 @@
 package com.nuvio.tv.ui.screens.player
 
 import android.media.MediaCodecList
+import android.media.MediaFormat
 import android.os.Build
 import android.util.Log
+import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
+import java.nio.ByteBuffer
 
 private val HARDWARE_FIRST_VIDEO_TYPES = setOf(
     MimeTypes.VIDEO_H264,
@@ -172,6 +176,82 @@ internal class HardwareVideoStartupGate(
 }
 
 /**
+ * HDR metadata extracted from the hardware video decoder's output [MediaFormat].
+ * Media3's [MediaCodecVideoRenderer.onOutputFormatChanged] ignores color transfer and HDR metadata
+ * keys on the decoder output format, so streams whose container omitted ColorInfo (or whose
+ * bitstream carries in-band SPS / AV1 OBU / VP9 / SEI HDR signaling) still decode as HDR on the
+ * device while leaving `Format.colorInfo` null.
+ */
+internal data class DecoderOutputHdrMetadata(
+    val colorTransfer: Int? = null,
+    val hasHdrStaticInfo: Boolean = false,
+    val hasHdr10PlusInfo: Boolean = false,
+) {
+    val effectiveColorTransfer: Int?
+        get() = when {
+            colorTransfer != null && colorTransfer != Format.NO_VALUE -> colorTransfer
+            hasHdr10PlusInfo || hasHdrStaticInfo -> C.COLOR_TRANSFER_ST2084
+            else -> null
+        }
+
+    val isHdr: Boolean
+        get() = effectiveColorTransfer == C.COLOR_TRANSFER_ST2084 ||
+            effectiveColorTransfer == C.COLOR_TRANSFER_HLG ||
+            hasHdr10PlusInfo ||
+            hasHdrStaticInfo
+}
+
+internal fun mapMediaFormatColorTransfer(mediaFormatTransfer: Int): Int? = when (mediaFormatTransfer) {
+    MediaFormat.COLOR_TRANSFER_ST2084 -> C.COLOR_TRANSFER_ST2084
+    MediaFormat.COLOR_TRANSFER_HLG -> C.COLOR_TRANSFER_HLG
+    MediaFormat.COLOR_TRANSFER_SDR_VIDEO -> C.COLOR_TRANSFER_SDR
+    MediaFormat.COLOR_TRANSFER_LINEAR -> C.COLOR_TRANSFER_LINEAR
+    else -> null
+}
+
+/** Read-only check that [buffer] has remaining bytes with at least one non-zero value. */
+internal fun hasNonZeroBytes(buffer: ByteBuffer?): Boolean {
+    if (buffer == null) return false
+    val start = buffer.position()
+    val end = buffer.limit()
+    for (index in start until end) {
+        if (buffer[index].toInt() != 0) return true
+    }
+    return false
+}
+
+internal fun extractDecoderOutputHdrMetadata(mediaFormat: MediaFormat): DecoderOutputHdrMetadata {
+    val colorTransfer = if (mediaFormat.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) {
+        runCatching {
+            mapMediaFormatColorTransfer(mediaFormat.getInteger(MediaFormat.KEY_COLOR_TRANSFER))
+        }.getOrNull()
+    } else {
+        null
+    }
+    val hasHdrStaticInfo = if (mediaFormat.containsKey(MediaFormat.KEY_HDR_STATIC_INFO)) {
+        runCatching {
+            hasNonZeroBytes(mediaFormat.getByteBuffer(MediaFormat.KEY_HDR_STATIC_INFO))
+        }.getOrDefault(false)
+    } else {
+        false
+    }
+    val hasHdr10PlusInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+        mediaFormat.containsKey(MediaFormat.KEY_HDR10_PLUS_INFO)
+    ) {
+        runCatching {
+            hasNonZeroBytes(mediaFormat.getByteBuffer(MediaFormat.KEY_HDR10_PLUS_INFO))
+        }.getOrDefault(false)
+    } else {
+        false
+    }
+    return DecoderOutputHdrMetadata(
+        colorTransfer = colorTransfer,
+        hasHdrStaticInfo = hasHdrStaticInfo,
+        hasHdr10PlusInfo = hasHdr10PlusInfo,
+    )
+}
+
+/**
  * The platform video renderer with [hardwareFirstVideoDecoders] applied to its decoder list
  * and [HardwareVideoStartupGate] keeping new non-tunneled `c2.mtk.*` codec creation on the real
  * surface.
@@ -179,6 +259,7 @@ internal class HardwareVideoStartupGate(
 internal class HardwareFirstVideoRenderer(
     builder: MediaCodecVideoRenderer.Builder,
     private val isInBackgroundProvider: () -> Boolean = { false },
+    private val onVideoOutputHdrMetadata: (DecoderOutputHdrMetadata) -> Unit = {},
 ) : MediaCodecVideoRenderer(builder) {
     private val startupGate = HardwareVideoStartupGate(
         onSurfaceWaitTimeout = { waitedMs ->
@@ -189,6 +270,17 @@ internal class HardwareFirstVideoRenderer(
             )
         },
     )
+
+    @UnstableApi
+    override fun onOutputFormatChanged(format: Format, mediaFormat: MediaFormat?) {
+        super.onOutputFormatChanged(format, mediaFormat)
+        if (mediaFormat != null) {
+            val metadata = extractDecoderOutputHdrMetadata(mediaFormat)
+            if (metadata.effectiveColorTransfer != null || metadata.isHdr) {
+                onVideoOutputHdrMetadata(metadata)
+            }
+        }
+    }
 
     override fun getDecoderInfos(
         mediaCodecSelector: MediaCodecSelector,

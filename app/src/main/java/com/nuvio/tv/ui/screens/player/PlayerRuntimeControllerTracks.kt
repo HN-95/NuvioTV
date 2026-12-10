@@ -3,6 +3,7 @@ package com.nuvio.tv.ui.screens.player
 import android.net.Uri
 import android.util.Log
 import androidx.media3.common.C
+import androidx.media3.common.ColorInfo
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
@@ -10,7 +11,9 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.Util
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.container.NalUnitUtil
+import com.nuvio.tv.core.player.DolbyVisionConversionStats
 import com.nuvio.tv.core.player.FrameRateUtils
+import com.nuvio.tv.core.player.Hdr10PlusDetectionStats
 import com.nuvio.tv.data.local.AVAILABLE_SUBTITLE_LANGUAGES
 import com.nuvio.tv.data.local.InternalPlayerEngine
 import com.nuvio.tv.domain.model.Subtitle
@@ -166,7 +169,8 @@ internal fun PlayerRuntimeController.updateAvailableTracks(tracks: Tracks) {
     currentStreamHasVideoTrack = hasVideoTrack
     val effectiveVideoFormat = selectedVideoFormat ?: firstVideoFormat
     val isHdrVideo = effectiveVideoFormat?.isHdrVideoFormat() == true ||
-        _exoPlayer?.videoFormat?.isHdrVideoFormat() == true
+        _exoPlayer?.videoFormat?.isHdrVideoFormat() == true ||
+        hasBitstreamOrDecoderHdrSignal()
     if (effectiveVideoFormat != null) {
         currentVideoTrackMimeType = effectiveVideoFormat.sampleMimeType
         currentVideoTrackCodecs = effectiveVideoFormat.codecs
@@ -495,6 +499,47 @@ private val DV_PROFILE_7_CODEC = Regex("^(dvhe|dvh1|dvav|dva1)\\.0?7\\.")
 private val DV_CODEC_PREFIX = Regex("^(dvhe|dvh1|dvav|dva1|dav1)\\.")
 
 /**
+ * Returns true when either the hardware decoder's output [android.media.MediaFormat] or our
+ * bitstream sniffers (HDR10+ SEI/OBU, DV base-layer compatibility) have confirmed HDR for the
+ * active stream — even if container `Format.colorInfo` was missing.
+ */
+internal fun PlayerRuntimeController.hasBitstreamOrDecoderHdrSignal(): Boolean {
+    val decTransfer = currentDecoderOutputColorTransfer
+    if (decTransfer == C.COLOR_TRANSFER_ST2084 || decTransfer == C.COLOR_TRANSFER_HLG) return true
+    if (currentDecoderOutputHasHdr10PlusInfo || Hdr10PlusDetectionStats.isDetected()) return true
+    val blCompat = DolbyVisionConversionStats.getLastBlSignalCompatibilityId()
+    return blCompat == 1 || blCompat == 4 || blCompat == 6
+}
+
+/**
+ * Receives HDR metadata reported directly by the hardware decoder's output [android.media.MediaFormat].
+ * Updates `uiState.isHdrVideo` (for HDR UI dimming and HDR subtitle styling) and refreshes the
+ * HDR format indicator if the first frame has already rendered.
+ */
+@UnstableApi
+internal fun PlayerRuntimeController.onDecoderOutputHdrMetadata(metadata: DecoderOutputHdrMetadata) {
+    val incomingTransfer = metadata.effectiveColorTransfer
+    if (incomingTransfer != null) {
+        val current = currentDecoderOutputColorTransfer
+        val currentIsHdr = current == C.COLOR_TRANSFER_ST2084 || current == C.COLOR_TRANSFER_HLG
+        val incomingIsHdr = incomingTransfer == C.COLOR_TRANSFER_ST2084 ||
+            incomingTransfer == C.COLOR_TRANSFER_HLG
+        if (!currentIsHdr || incomingIsHdr) {
+            currentDecoderOutputColorTransfer = incomingTransfer
+        }
+    }
+    if (metadata.hasHdr10PlusInfo) {
+        currentDecoderOutputHasHdr10PlusInfo = true
+    }
+    if (metadata.isHdr && !_uiState.value.isHdrVideo) {
+        _uiState.update { it.copy(isHdrVideo = true) }
+    }
+    if (exoFirstFrameReachedForHdrOverlay) {
+        _exoPlayer?.let { maybeShowExoPlayerHdrFormatOverlay(it) }
+    }
+}
+
+/**
  * The format reaching the decoder is what is actually playing, and it can carry colour info the
  * track formats lack (in-band SPS, segmented streams), so it settles HDR in both directions.
  */
@@ -503,7 +548,7 @@ internal fun PlayerRuntimeController.onVideoInputFormatForHdr(format: Format) {
     format.effectiveColorTransfer()?.let { transfer ->
         currentVideoTrackColorTransfer = transfer
     }
-    val isHdrVideo = format.isHdrVideoFormat()
+    val isHdrVideo = format.isHdrVideoFormat() || hasBitstreamOrDecoderHdrSignal()
     if (_uiState.value.isHdrVideo != isHdrVideo) {
         _uiState.update { it.copy(isHdrVideo = isHdrVideo) }
     }
@@ -512,15 +557,38 @@ internal fun PlayerRuntimeController.onVideoInputFormatForHdr(format: Format) {
 /**
  * Resolves the effective transfer function for a video format, checking container ColorInfo first,
  * then in-band HEVC SPS VUI transfer_characteristics (which MKV files without a Colour element
- * rely on), and finally SMPTE ST 2086 HDR static metadata (only present on PQ/HDR10 streams).
+ * rely on), then RFC/ISO codec strings for AV1 (`av01.*`) and VP9 (`vp09.*`), and finally
+ * SMPTE ST 2086 HDR static metadata (only present on PQ/HDR10 streams).
  */
 internal fun Format.effectiveColorTransfer(): Int? {
     val containerTransfer = colorInfo?.colorTransfer?.takeIf { it != Format.NO_VALUE }
     if (containerTransfer != null) return containerTransfer
     val spsTransfer = hevcSpsColorTransfer()
     if (spsTransfer != null) return spsTransfer
+    val codecTransfer = codecStringColorTransfer()
+    if (codecTransfer != null) return codecTransfer
     if (colorInfo?.hdrStaticInfo?.isNotEmpty() == true) {
         return C.COLOR_TRANSFER_ST2084
+    }
+    return null
+}
+
+/**
+ * Parses ISO `transfer_characteristics` embedded in AV1 (`av01.P.LLT.DD.M.CCC.cp.tc.mc.F`)
+ * and VP9 (`vp09.PP.LL.DD.CC.cp.tc.mc.F`) codec strings when container `ColorInfo` is absent.
+ */
+internal fun Format.codecStringColorTransfer(): Int? {
+    val rawCodecs = codecs ?: return null
+    for (token in rawCodecs.split(',')) {
+        val parts = token.trim().lowercase(Locale.US).split('.')
+        val tcIndex = when (parts.firstOrNull()) {
+            "av01" -> 7
+            "vp09" -> 6
+            else -> continue
+        }
+        val isoTc = parts.getOrNull(tcIndex)?.toIntOrNull() ?: continue
+        val transfer = ColorInfo.isoTransferCharacteristicsToColorTransfer(isoTc)
+        if (transfer != Format.NO_VALUE) return transfer
     }
     return null
 }

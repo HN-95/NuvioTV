@@ -325,6 +325,8 @@ internal fun PlayerRuntimeController.initializePlayer(
             currentResolvedHdrFormatLabel = null
             exoFirstFrameReachedForHdrOverlay = false
             currentVideoInputFormat = null
+            currentDecoderOutputColorTransfer = null
+            currentDecoderOutputHasHdr10PlusInfo = false
 
             val afrJob = async {
                 runAfrPreflightIfEnabled(
@@ -373,6 +375,8 @@ internal fun PlayerRuntimeController.initializePlayer(
             currentResolvedHdrFormatLabel = null
             exoFirstFrameReachedForHdrOverlay = false
             currentVideoInputFormat = null
+            currentDecoderOutputColorTransfer = null
+            currentDecoderOutputHasHdr10PlusInfo = false
             currentVideoDecoderName = null
             rebufferCount = 0
             rebufferTotalMs = 0L
@@ -990,6 +994,13 @@ internal fun PlayerRuntimeController.initializePlayer(
                 preferSoftwareAudioOnly = isBluetoothAudioOutput,
                 mapDv7ToHevc = mapDv7ToHevcEnabled,
                 isInBackgroundProvider = { isInBackground },
+                onVideoOutputHdrMetadata = { metadata ->
+                    scope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                        if (afrPreflightGate.isCurrent(afrPreflightToken)) {
+                            onDecoderOutputHdrMetadata(metadata)
+                        }
+                    }
+                },
                 onPlaybackSpeedAwareAudioSinkCreated = { playbackSpeedAwareAudioSink = it },
                 onFfmpegAudioRendererChanged = { renderer ->
                     ffmpegAudioRenderer = renderer
@@ -2296,6 +2307,8 @@ internal fun PlayerRuntimeController.resetLoadingOverlayForNewStream() {
     currentVideoTrackBitrate = -1
     currentVideoTrackColorTransfer = null
     currentVideoInputFormat = null
+    currentDecoderOutputColorTransfer = null
+    currentDecoderOutputHasHdr10PlusInfo = false
     currentVideoDecoderName = null
     currentResolvedHdrFormatLabel = null
     exoFirstFrameReachedForHdrOverlay = false
@@ -2349,6 +2362,7 @@ private class SubtitleOffsetRenderersFactory(
     private val preferSoftwareAudioOnly: Boolean = false,
     private val mapDv7ToHevc: Boolean = false,
     private val isInBackgroundProvider: () -> Boolean = { false },
+    private val onVideoOutputHdrMetadata: (DecoderOutputHdrMetadata) -> Unit = {},
     private val onPlaybackSpeedAwareAudioSinkCreated: (PlaybackSpeedAwareAudioSink) -> Unit,
     private val onFfmpegAudioRendererChanged: (FfmpegAudioRenderer?) -> Unit,
     private val onCuesShown: (List<Cue>) -> Unit = {},
@@ -2393,7 +2407,13 @@ private class SubtitleOffsetRenderersFactory(
                     .setEventListener(eventListener)
                     .setMaxDroppedFramesToNotify(DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY)
                     .setMapDV7ToHevc(mapDv7ToHevc)
-                out.add(HardwareFirstVideoRenderer(builder, isInBackgroundProvider))
+                out.add(
+                    HardwareFirstVideoRenderer(
+                        builder = builder,
+                        isInBackgroundProvider = isInBackgroundProvider,
+                        onVideoOutputHdrMetadata = onVideoOutputHdrMetadata,
+                    )
+                )
             } else {
                 out.add(renderer)
             }

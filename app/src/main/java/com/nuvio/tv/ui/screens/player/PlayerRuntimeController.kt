@@ -585,6 +585,8 @@ class PlayerRuntimeController(
     internal var currentResolvedHdrFormatLabel: String? = null
     internal var exoFirstFrameReachedForHdrOverlay: Boolean = false
     internal var currentVideoInputFormat: Format? = null
+    internal var currentDecoderOutputColorTransfer: Int? = null
+    internal var currentDecoderOutputHasHdr10PlusInfo: Boolean = false
     internal var currentStripHdr10PlusSei: Boolean = false
     internal var currentEffectiveDv7Mode: com.nuvio.tv.data.local.Dv7HandlingMode =
         com.nuvio.tv.data.local.Dv7HandlingMode.AUTO
