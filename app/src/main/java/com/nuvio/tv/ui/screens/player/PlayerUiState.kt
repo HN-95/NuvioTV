@@ -6,6 +6,7 @@ import androidx.media3.common.TrackGroup
 import androidx.media3.ui.AspectRatioFrameLayout
 import com.nuvio.tv.core.streams.CompiledStreamBadgeFilter
 import com.nuvio.tv.core.streams.StreamBadgePlacement
+import com.nuvio.tv.data.local.DisplayModeOverlayStyle
 import com.nuvio.tv.data.local.FrameRateMatchingMode
 import com.nuvio.tv.data.local.InternalPlayerEngine
 import com.nuvio.tv.data.local.LibassRenderType
@@ -244,6 +245,7 @@ data class PlayerUiState(
     val libassRenderMode: LibassRenderMode = LibassRenderMode.DEFAULT,
     val displayModeInfo: DisplayModeInfo? = null,
     val showDisplayModeInfo: Boolean = false,
+    val displayModeOverlayStyle: DisplayModeOverlayStyle = DisplayModeOverlayStyle.SIDE_PANEL,
     val hdrBadgeFormat: EffectiveHdrFormat? = null,
     val showHdrBadgeOverlay: Boolean = false,
     // Aspect ratio / resize mode

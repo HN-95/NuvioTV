@@ -160,6 +160,7 @@ import com.nuvio.tv.ui.screens.party.PartyStatusPill
 import com.nuvio.tv.core.player.PlayerWindowBackdrop
 import com.nuvio.tv.ui.util.keepLtr
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
+import com.nuvio.tv.data.local.DisplayModeOverlayStyle
 import com.nuvio.tv.data.local.InternalPlayerEngine
 import com.nuvio.tv.data.local.LibassRenderMode
 import com.nuvio.tv.data.local.SubtitleStyleSettings
@@ -1725,6 +1726,22 @@ fun PlayerScreen(
                 .then(playerControlsDim)
         )
 
+        val useNotchDisplayMode = uiState.displayModeOverlayStyle == DisplayModeOverlayStyle.NOTCH_POPUP
+
+        if (useNotchDisplayMode) {
+            DisplayModeNotchOverlay(
+                info = uiState.displayModeInfo,
+                isVisible = uiState.showDisplayModeInfo,
+                onAnimationComplete = {
+                    viewModel.onEvent(PlayerEvent.OnHideDisplayModeInfo)
+                },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .zIndex(2.2f)
+                    .then(playerControlsDim)
+            )
+        }
+
         Column(
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -1732,17 +1749,19 @@ fun PlayerScreen(
                 .then(playerControlsDim),
             horizontalAlignment = Alignment.End
         ) {
-            DisplayModeOverlay(
-                info = uiState.displayModeInfo,
-                isVisible = uiState.showDisplayModeInfo,
-                onAnimationComplete = {
-                    viewModel.onEvent(PlayerEvent.OnHideDisplayModeInfo)
-                }
-            )
+            if (!useNotchDisplayMode) {
+                DisplayModeOverlay(
+                    info = uiState.displayModeInfo,
+                    isVisible = uiState.showDisplayModeInfo,
+                    onAnimationComplete = {
+                        viewModel.onEvent(PlayerEvent.OnHideDisplayModeInfo)
+                    }
+                )
+            }
             HdrBadgeOverlay(
                 format = uiState.hdrBadgeFormat,
                 isVisible = uiState.showHdrBadgeOverlay,
-                hasDisplayModeAbove = uiState.showDisplayModeInfo && uiState.displayModeInfo != null,
+                hasDisplayModeAbove = !useNotchDisplayMode && uiState.showDisplayModeInfo && uiState.displayModeInfo != null,
                 onAnimationComplete = {
                     viewModel.onEvent(PlayerEvent.OnHideHdrBadge)
                 }
@@ -1762,7 +1781,7 @@ fun PlayerScreen(
             !uiState.showSubtitleStylePanel &&
             !(uiState.showSpeedDialog || uiState.showDiscTitlesDialog) &&
             !uiState.showMoreDialog &&
-            !uiState.showDisplayModeInfo &&
+            (!uiState.showDisplayModeInfo || useNotchDisplayMode) &&
             !uiState.showHdrBadgeOverlay &&
             !postPlayRecommendationState.isVisible
 

@@ -863,6 +863,11 @@
     <string name="playback_hdr_format_overlay_style_side_panel_desc">Show the HDR format alongside refresh rate and resolution in the display info side panel.</string>
     <string name="playback_hdr_format_overlay_style_tv_badge">TV badge popup</string>
     <string name="playback_hdr_format_overlay_style_tv_badge_desc">Show a floating TV-style logo badge for Dolby Vision, HDR10+, HDR, or HLG in the top-right corner.</string>
+    <string name="playback_display_mode_overlay_style">Resolution &amp; refresh rate style</string>
+    <string name="playback_display_mode_overlay_style_side_panel">Playback side panel</string>
+    <string name="playback_display_mode_overlay_style_side_panel_desc">Show refresh rate and resolution in the official top-right side panel when playback starts.</string>
+    <string name="playback_display_mode_overlay_style_notch">Top notch popup</string>
+    <string name="playback_display_mode_overlay_style_notch_desc">Show a compact top-center notch displaying resolution (HD, FHD, 4K) and refresh rate in Hz.</string>
     <string name="playback_afr_capability_unsupported_title">Some settings may not work</string>
     <string name="playback_afr_capability_both_problem_body">Auto Frame Rate and resolution matching are both enabled, but your display reports only one refresh rate and one resolution. Neither may take effect, and it is recommended to disable both.</string>
     <string name="playback_afr_capability_only_afr_unsupported_body">Auto Frame Rate is enabled but your display reports only one refresh rate. Switching may have no effect, and it is recommended to disable.</string>

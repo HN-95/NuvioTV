@@ -302,6 +302,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                 it.copy(
                     internalPlayerEngine = effectiveInternalPlayerEngine,
                     frameRateMatchingMode = playerSettings.frameRateMatchingMode,
+                    displayModeOverlayStyle = playerSettings.displayModeOverlayStyle,
                     resizeMode = playerSettings.resizeMode,
                     aspectMode = deviceAspectMode,
                     tunneledSurfaceFill = tunneledSurfaceFill,

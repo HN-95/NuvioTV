@@ -39,6 +39,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.core.player.DisplayCapabilities
+import com.nuvio.tv.data.local.DisplayModeOverlayStyle
 import com.nuvio.tv.data.local.Dv7HandlingMode
 import com.nuvio.tv.data.local.FrameRateMatchingMode
 import com.nuvio.tv.data.local.HdrFormatOverlayStyle
@@ -98,6 +99,13 @@ internal fun PlaybackVideoSection(
         onDisableAfrOnly = { onUpdate { setFrameRateMatchingMode(FrameRateMatchingMode.OFF) } },
         onDisableResolutionOnly = { onUpdate { setResolutionMatchingEnabled(false) } },
         focusAfterDisable = frameRateFocusRequester
+    )
+    SettingsActionRow(
+        title = stringResource(R.string.playback_display_mode_overlay_style),
+        subtitle = null,
+        value = displayModeOverlayStyleLabel(settings.displayModeOverlayStyle),
+        enabled = enabled,
+        onClick = { onOpenDialog(PlaybackDialog.DISPLAY_MODE_OVERLAY_STYLE) }
     )
     SettingsToggleRow(
         title = stringResource(R.string.playback_hdr_format_overlay),
@@ -211,6 +219,12 @@ private fun frameRateMatchingLabel(mode: FrameRateMatchingMode): String = when (
     FrameRateMatchingMode.OFF -> stringResource(R.string.playback_afr_off)
     FrameRateMatchingMode.START -> stringResource(R.string.playback_afr_on_start)
     FrameRateMatchingMode.START_STOP -> stringResource(R.string.playback_afr_on_start_stop)
+}
+
+@Composable
+private fun displayModeOverlayStyleLabel(style: DisplayModeOverlayStyle): String = when (style) {
+    DisplayModeOverlayStyle.SIDE_PANEL -> stringResource(R.string.playback_display_mode_overlay_style_side_panel)
+    DisplayModeOverlayStyle.NOTCH_POPUP -> stringResource(R.string.playback_display_mode_overlay_style_notch)
 }
 
 @Composable
@@ -332,6 +346,14 @@ internal fun VideoSettingsDialogs(
             },
             onDismiss = onDismiss
         )
+        PlaybackDialog.DISPLAY_MODE_OVERLAY_STYLE -> DisplayModeOverlayStyleDialog(
+            selectedStyle = settings.displayModeOverlayStyle,
+            onStyleSelected = { style ->
+                onUpdate { setDisplayModeOverlayStyle(style) }
+                onDismiss()
+            },
+            onDismiss = onDismiss
+        )
         PlaybackDialog.HDR_FORMAT_OVERLAY_STYLE -> HdrFormatOverlayStyleDialog(
             selectedStyle = settings.hdrFormatOverlayStyle,
             onStyleSelected = { style ->
@@ -392,6 +414,36 @@ private fun FrameRateMatchingDialog(
         onDismiss = onDismiss,
         width = 460.dp,
         maxHeight = 320.dp
+    )
+}
+
+@Composable
+private fun DisplayModeOverlayStyleDialog(
+    selectedStyle: DisplayModeOverlayStyle,
+    onStyleSelected: (DisplayModeOverlayStyle) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val options = listOf(
+        SettingsPickerOption(
+            DisplayModeOverlayStyle.SIDE_PANEL,
+            stringResource(R.string.playback_display_mode_overlay_style_side_panel),
+            stringResource(R.string.playback_display_mode_overlay_style_side_panel_desc)
+        ),
+        SettingsPickerOption(
+            DisplayModeOverlayStyle.NOTCH_POPUP,
+            stringResource(R.string.playback_display_mode_overlay_style_notch),
+            stringResource(R.string.playback_display_mode_overlay_style_notch_desc)
+        )
+    )
+
+    SettingsSingleChoiceDialog(
+        title = stringResource(R.string.playback_display_mode_overlay_style),
+        options = options,
+        selectedValue = selectedStyle,
+        onOptionSelected = onStyleSelected,
+        onDismiss = onDismiss,
+        width = 460.dp,
+        maxHeight = 280.dp
     )
 }
 

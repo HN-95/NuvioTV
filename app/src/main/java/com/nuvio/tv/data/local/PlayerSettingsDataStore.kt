@@ -329,6 +329,11 @@ enum class HdrFormatOverlayStyle {
     TV_BADGE_POPUP
 }
 
+enum class DisplayModeOverlayStyle {
+    SIDE_PANEL,
+    NOTCH_POPUP
+}
+
 /**
  * Data class representing player settings
  */
@@ -392,6 +397,7 @@ data class PlayerSettings(
     // Display settings
     val frameRateMatchingMode: FrameRateMatchingMode = FrameRateMatchingMode.OFF,
     val resolutionMatchingEnabled: Boolean = false,
+    val displayModeOverlayStyle: DisplayModeOverlayStyle = DisplayModeOverlayStyle.SIDE_PANEL,
     val hdrFormatOverlayEnabled: Boolean = true,
     val hdrFormatOverlayStyle: HdrFormatOverlayStyle = HdrFormatOverlayStyle.SIDE_PANEL,
     // Stream selection settings
@@ -749,6 +755,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val frameRateMatchingKey = booleanPreferencesKey("frame_rate_matching")
     private val frameRateMatchingModeKey = stringPreferencesKey("frame_rate_matching_mode")
     private val resolutionMatchingEnabledKey = booleanPreferencesKey("resolution_matching_enabled")
+    private val displayModeOverlayStyleKey = stringPreferencesKey("display_mode_overlay_style")
     private val hdrFormatOverlayEnabledKey = booleanPreferencesKey("hdr_format_overlay_enabled")
     private val hdrFormatOverlayStyleKey = stringPreferencesKey("hdr_format_overlay_style")
     private val streamAutoPlayModeKey = stringPreferencesKey("stream_auto_play_mode")
@@ -1174,6 +1181,9 @@ class PlayerSettingsDataStore @Inject constructor(
                     runCatching { FrameRateMatchingMode.valueOf(it) }.getOrNull()
                 } ?: if (prefs[frameRateMatchingKey] == true) FrameRateMatchingMode.START_STOP else FrameRateMatchingMode.OFF,
                 resolutionMatchingEnabled = prefs[resolutionMatchingEnabledKey] ?: false,
+                displayModeOverlayStyle = prefs[displayModeOverlayStyleKey]?.let {
+                    runCatching { DisplayModeOverlayStyle.valueOf(it) }.getOrNull()
+                } ?: DisplayModeOverlayStyle.SIDE_PANEL,
                 hdrFormatOverlayEnabled = prefs[hdrFormatOverlayEnabledKey] ?: true,
                 hdrFormatOverlayStyle = prefs[hdrFormatOverlayStyleKey]?.let {
                     runCatching { HdrFormatOverlayStyle.valueOf(it) }.getOrNull()
@@ -1594,6 +1604,12 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setHdrFormatOverlayStyle(style: HdrFormatOverlayStyle) {
         store().edit { prefs ->
             prefs[hdrFormatOverlayStyleKey] = style.name
+        }
+    }
+
+    suspend fun setDisplayModeOverlayStyle(style: DisplayModeOverlayStyle) {
+        store().edit { prefs ->
+            prefs[displayModeOverlayStyleKey] = style.name
         }
     }
 
