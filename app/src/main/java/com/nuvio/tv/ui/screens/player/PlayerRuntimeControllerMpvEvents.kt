@@ -92,6 +92,9 @@ internal class MpvEventRelay(
 
     override fun logMessage(prefix: String, level: Int, text: String) {
         if (!active.get() || epoch != controller.mpvEventRelayEpoch) return
+        if (controller.playbackPerformanceOptimizationsEnabled && !shouldProcessMpvLogLine(prefix, level, text)) {
+            return
+        }
         controller.scope.launch {
             if (!active.get() || epoch != controller.mpvEventRelayEpoch) return@launch
             controller.onMpvLogLine(prefix, level, text)
@@ -166,6 +169,7 @@ internal fun PlayerRuntimeController.onMpvEvent(eventId: Int, data: MPVNode) {
 private fun PlayerRuntimeController.onMpvStartFile(data: MPVNode) {
     mpvActivePlaylistEntryId = data.asMap()?.get("playlist_entry_id")?.asInt()
     mpvIdleActiveTicks = 0
+    mpvHdrVideoResolvedForUrl = null
 }
 
 private fun PlayerRuntimeController.onMpvEndFile(data: MPVNode) {
@@ -192,6 +196,17 @@ private fun PlayerRuntimeController.onMpvCoreShutdown() {
         source = "shutdown",
         mpvErrorCode = mpvErrorCodeForFileError(mpvLastFileError)
     )
+}
+
+internal fun shouldProcessMpvLogLine(prefix: String, level: Int, text: String): Boolean {
+    if (level > MPV.mpvLogLevel.MPV_LOG_LEVEL_INFO) return false
+    val isInfo = level > MPV.mpvLogLevel.MPV_LOG_LEVEL_WARN
+    if (isInfo) return mpvInfoLineIsUseful(text)
+    if (level > MPV.mpvLogLevel.MPV_LOG_LEVEL_ERROR) {
+        val isHttp = MPV_HTTP_ERROR_REGEX.containsMatchIn(text)
+        if (!isHttp && !mpvWarnLineIsUseful(prefix, text)) return false
+    }
+    return true
 }
 
 internal fun PlayerRuntimeController.onMpvLogLine(prefix: String, level: Int, text: String) {

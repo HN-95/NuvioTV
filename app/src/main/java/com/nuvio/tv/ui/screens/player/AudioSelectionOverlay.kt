@@ -90,6 +90,7 @@ internal fun AudioSelectionOverlay(
     onPersistAmplificationChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     compactMode: Boolean = false,
+    contentBrightness: Float = 1f,
     modifier: Modifier = Modifier
 ) {
     val tracksFocusRequester = remember { FocusRequester() }
@@ -192,6 +193,7 @@ internal fun AudioSelectionOverlay(
             onDismiss = onDismiss,
             modifier = modifier,
             captureKeys = false,
+            contentBrightness = contentBrightness,
             contentAlignment = Alignment.CenterEnd
         ) {
             Column(
@@ -299,6 +301,7 @@ internal fun AudioSelectionOverlay(
         onDismiss = onDismiss,
         modifier = modifier,
         captureKeys = false,
+        contentBrightness = contentBrightness,
         contentPadding = PaddingValues(start = 44.dp, end = 44.dp, top = 28.dp, bottom = 64.dp)
     ) {
         Column(

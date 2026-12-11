@@ -1,14 +1,22 @@
 package com.nuvio.tv.ui.screens.player
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.nuvio.tv.data.local.SubtitleStyleSettings
+import kotlin.math.roundToInt
 
 private const val TOP_SUBTITLE_INSET_FRACTION = 0.08f
 private const val SIDE_SUBTITLE_INSET_FRACTION = 0.05f
@@ -35,9 +43,60 @@ internal fun StyledSubtitleOverlay(
     style: SubtitleStyleSettings,
     textSizePx: Float,
     liftPx: Float,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    optimized: Boolean = false
 ) {
     val fontFamily = rememberSubtitleFontFamily(style.fontId)
+    if (optimized) {
+        val density = LocalDensity.current
+        var containerSize by remember { mutableStateOf(IntSize.Zero) }
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .onSizeChanged { newSize ->
+                    if (containerSize != newSize) {
+                        containerSize = newSize
+                    }
+                }
+        ) {
+            if (cues.isEmpty || containerSize.width <= 0 || containerSize.height <= 0) return@Box
+            val heightPx = containerSize.height
+            val widthPx = containerSize.width
+            val sideInsetPx = widthPx * SIDE_SUBTITLE_INSET_FRACTION
+            val sideInset = with(density) { sideInsetPx.toDp() }
+            val bottomInset = with(density) {
+                subtitleBottomPlacement(heightPx, style.verticalOffset, liftPx).insetPx(heightPx).toDp()
+            }
+            val topInset = with(density) { (heightPx * TOP_SUBTITLE_INSET_FRACTION).toDp() }
+            cues.blocks.forEach { block ->
+                val isCenter = block.horizontal == SubtitleHorizontalPosition.CENTER
+                val sidePadding = if (isCenter) 0.dp else sideInset
+                val maxBlockWidthPx = if (isCenter) {
+                    widthPx
+                } else {
+                    (widthPx - (sideInsetPx * 2f).roundToInt()).coerceAtLeast(1)
+                }
+                StyledSubtitleText(
+                    text = block.text,
+                    style = style,
+                    textSizePx = textSizePx,
+                    fontFamily = fontFamily,
+                    horizontal = block.horizontal,
+                    maxWidthPx = maxBlockWidthPx,
+                    optimized = true,
+                    modifier = Modifier
+                        .align(block.alignment())
+                        .padding(
+                            start = sidePadding,
+                            end = sidePadding,
+                            top = if (block.vertical == SubtitleVerticalPosition.TOP) topInset else 0.dp,
+                            bottom = if (block.vertical == SubtitleVerticalPosition.BOTTOM) bottomInset else 0.dp
+                        )
+                )
+            }
+        }
+        return
+    }
     if (cues.isEmpty) return
     val density = LocalDensity.current
     BoxWithConstraints(modifier.fillMaxSize()) {

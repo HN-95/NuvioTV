@@ -54,6 +54,16 @@ internal fun PlaybackPlayerSection(
             checked = releaseDecoderOnBackground,
             onToggle = { onUpdate { setReleaseDecoderOnBackground(!releaseDecoderOnBackground) } }
         )
+        SettingsToggleRow(
+            title = stringResource(R.string.playback_performance_optimizations),
+            subtitle = stringResource(R.string.playback_performance_optimizations_sub),
+            checked = settings.playbackPerformanceOptimizationsEnabled,
+            onToggle = {
+                onUpdate {
+                    setPlaybackPerformanceOptimizationsEnabled(!settings.playbackPerformanceOptimizationsEnabled)
+                }
+            }
+        )
     }
 
     if (settings.playerPreference != PlayerPreference.INTERNAL) {

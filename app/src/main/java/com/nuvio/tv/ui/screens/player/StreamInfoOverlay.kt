@@ -65,6 +65,7 @@ fun StreamInfoOverlay(
     hudButtonShown: Boolean,
     onToggleHud: () -> Unit,
     compactMode: Boolean = false,
+    contentBrightness: Float = 1f,
     modifier: Modifier = Modifier
 ) {
     val hudFocusRequester = remember { FocusRequester() }
@@ -95,6 +96,7 @@ fun StreamInfoOverlay(
         },
         dismissOnCenter = !hudButtonShown,
         scrimEnabled = !compactMode,
+        contentBrightness = contentBrightness,
         contentPadding = if (compactMode) {
             PaddingValues(CompactOverlayEdgePadding)
         } else {

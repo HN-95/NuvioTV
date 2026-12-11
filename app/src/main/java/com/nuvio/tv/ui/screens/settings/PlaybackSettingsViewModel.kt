@@ -196,6 +196,10 @@ class PlaybackSettingsViewModel @Inject constructor(
         playerSettingsDataStore.setCompactPlayerOverlaysEnabled(enabled)
     }
 
+    suspend fun setPlaybackPerformanceOptimizationsEnabled(enabled: Boolean) {
+        playerSettingsDataStore.setPlaybackPerformanceOptimizationsEnabled(enabled)
+    }
+
     suspend fun setTransparentLetterbox(enabled: Boolean) {
         deviceLocalPlayerPreferences.setTransparentLetterbox(enabled)
     }

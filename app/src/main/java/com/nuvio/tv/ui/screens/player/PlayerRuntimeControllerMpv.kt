@@ -347,6 +347,7 @@ internal fun PlayerRuntimeController.resumeForLifecycle() {
 /** Makes the next progress tick re-read the mpv track list. Safe to call from any thread. */
 internal fun PlayerRuntimeController.markMpvTracksStale() {
     mpvTrackRefreshGate.markStale()
+    mpvHdrVideoResolvedForUrl = null
 }
 
 /** Makes the next progress tick re-read mpv chapters. Safe to call from any thread. */
@@ -388,7 +389,13 @@ internal fun PlayerRuntimeController.updateMpvChaptersOnTick() {
 /** mpv only reports the video transfer once it has decoded video params, so this is re-read each tick. */
 private fun PlayerRuntimeController.updateMpvHdrVideoState() {
     if (!isUsingMpvEngine()) return
+    if (playbackPerformanceOptimizationsEnabled && mpvHdrVideoResolvedForUrl == currentStreamUrl) {
+        return
+    }
     val isHdrVideo = mpvView?.readVideoIsHdr() ?: return
+    if (playbackPerformanceOptimizationsEnabled) {
+        mpvHdrVideoResolvedForUrl = currentStreamUrl
+    }
     if (_uiState.value.isHdrVideo != isHdrVideo) {
         _uiState.update { it.copy(isHdrVideo = isHdrVideo) }
     }

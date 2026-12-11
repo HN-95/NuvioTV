@@ -72,7 +72,8 @@ fun PauseOverlay(
     cast: List<MetaCastMember>,
     modifier: Modifier = Modifier,
     hideCast: Boolean = false,
-    showClock: Boolean = true
+    showClock: Boolean = true,
+    contentBrightness: Float = 1f
 ) {
     var selectedCastMember by remember { mutableStateOf<MetaCastMember?>(null) }
     var castRevealedForPause by remember { mutableStateOf(false) }
@@ -90,6 +91,7 @@ fun PauseOverlay(
         modifier = modifier,
         captureKeys = false,
         dismissOnBackgroundClick = true,
+        contentBrightness = contentBrightness,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
             start = NuvioTheme.spacing.huge,
             end = NuvioTheme.spacing.huge,

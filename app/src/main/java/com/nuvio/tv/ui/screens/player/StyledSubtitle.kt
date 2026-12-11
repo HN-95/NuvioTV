@@ -110,11 +110,135 @@ internal fun StyledSubtitleText(
     textSizePx: Float,
     fontFamily: FontFamily,
     modifier: Modifier = Modifier,
-    horizontal: SubtitleHorizontalPosition = SubtitleHorizontalPosition.CENTER
+    horizontal: SubtitleHorizontalPosition = SubtitleHorizontalPosition.CENTER,
+    maxWidthPx: Int = 0,
+    optimized: Boolean = false
 ) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val lineHeightEm = rememberSubtitleLineHeightEm(style.fontId)
+    if (optimized && maxWidthPx > 0) {
+        val unit = textSizePx / SUBTITLE_BASE_TEXT_SP
+        val paddingX = STYLED_SUBTITLE_PADDING_X * unit
+        val paddingY = STYLED_SUBTITLE_PADDING_Y * unit
+        val maxTextWidth = (maxWidthPx - paddingX * 2).toInt().coerceAtLeast(1)
+        val textColor = Color(style.textColor)
+        val outlineColor = Color(style.outlineColor)
+        val backgroundColor = Color(style.backgroundColor)
+        val outline = style.outlineWidth * unit / 2f
+        val shadowSize = style.shadowSize * unit
+        val measured = remember(
+            text,
+            style.bold,
+            style.fileColorBrightness,
+            textColor.alpha,
+            textSizePx,
+            fontFamily,
+            lineHeightEm,
+            horizontal,
+            maxTextWidth,
+            density
+        ) {
+            val textStyle = TextStyle(
+                fontFamily = fontFamily,
+                fontSize = with(density) { textSizePx.toSp() },
+                fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Normal,
+                lineHeight = with(density) { (textSizePx * lineHeightEm).toSp() },
+                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Proportional, LineHeightStyle.Trim.None),
+                textAlign = when (horizontal) {
+                    SubtitleHorizontalPosition.START -> TextAlign.Left
+                    SubtitleHorizontalPosition.CENTER -> TextAlign.Center
+                    SubtitleHorizontalPosition.END -> TextAlign.Right
+                },
+                textDirection = TextDirection.ContentOrLtr
+            )
+            val textConstraints = Constraints(maxWidth = maxTextWidth)
+            val fillText = text.mapColors { subtitleFileColor(it, style.fileColorBrightness, textColor.alpha) }
+            val layout = measurer.measure(text = fillText, style = textStyle, constraints = textConstraints)
+            val outlineLayout = if (text.spanStyles.any { it.item.color.isSpecified }) {
+                measurer.measure(
+                    text = text.mapColors { Color.Unspecified },
+                    style = textStyle,
+                    constraints = textConstraints
+                )
+            } else {
+                layout
+            }
+            val lineLeft = (0 until layout.lineCount).minOfOrNull { layout.getLineLeft(it) } ?: 0f
+            val lineRight = (0 until layout.lineCount).maxOfOrNull { layout.getLineRight(it) } ?: 0f
+            val lineWidth = (0 until layout.lineCount).maxOfOrNull { layout.getLineRight(it) - layout.getLineLeft(it) } ?: 0f
+            MeasuredStyledSubtitle(
+                layout = layout,
+                outlineLayout = outlineLayout,
+                lineLeft = lineLeft,
+                lineRight = lineRight,
+                lineWidth = lineWidth
+            )
+        }
+        val blockHeight = measured.layout.size.height + paddingY * 2
+        val outlineStroke = remember(outline) {
+            if (outline > 0f) Stroke(width = outline * 2, join = StrokeJoin.Round) else null
+        }
+        val textShadow = remember(style.shadowEnabled, style.shadowOpacity, textColor.alpha, shadowSize) {
+            if (style.shadowEnabled) {
+                Shadow(
+                    color = Color.Black.copy(alpha = style.shadowOpacity / 100f * textColor.alpha),
+                    offset = Offset(shadowSize, shadowSize),
+                    blurRadius = shadowSize * 2
+                )
+            } else {
+                Shadow.None
+            }
+        }
+        val cornerRadius = remember(style.backgroundRadius, unit) {
+            CornerRadius(style.backgroundRadius * unit)
+        }
+        val resolvedOutlineColor = outlineColor.copy(alpha = outlineColor.alpha * textColor.alpha)
+        Canvas(
+            modifier
+                .fillMaxWidth()
+                .height(with(density) { blockHeight.toDp() })
+                .semantics { this.text = text }
+        ) {
+            val blockWidth = measured.lineWidth + paddingX * 2
+            val blockLeft = when (horizontal) {
+                SubtitleHorizontalPosition.START -> 0f
+                SubtitleHorizontalPosition.CENTER -> (size.width - blockWidth) / 2f
+                SubtitleHorizontalPosition.END -> size.width - blockWidth
+            }
+            if (backgroundColor.alpha > 0f) {
+                drawRoundRect(
+                    color = backgroundColor,
+                    topLeft = Offset(blockLeft, 0f),
+                    size = Size(blockWidth, size.height),
+                    cornerRadius = cornerRadius
+                )
+            }
+            val textLeft = when (horizontal) {
+                SubtitleHorizontalPosition.START -> paddingX - measured.lineLeft
+                SubtitleHorizontalPosition.CENTER -> (size.width - measured.layout.size.width) / 2f
+                SubtitleHorizontalPosition.END -> size.width - paddingX - measured.lineRight
+            }
+            val origin = Offset(textLeft, paddingY)
+            if (style.outlineEnabled && outlineStroke != null) {
+                drawText(
+                    measured.outlineLayout,
+                    color = resolvedOutlineColor,
+                    topLeft = origin,
+                    drawStyle = outlineStroke,
+                    shadow = Shadow.None
+                )
+            }
+            drawText(
+                measured.layout,
+                color = textColor,
+                topLeft = origin,
+                drawStyle = Fill,
+                shadow = textShadow
+            )
+        }
+        return
+    }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val unit = textSizePx / SUBTITLE_BASE_TEXT_SP
         val paddingX = STYLED_SUBTITLE_PADDING_X * unit
@@ -201,6 +325,14 @@ internal fun StyledSubtitleText(
         }
     }
 }
+
+private data class MeasuredStyledSubtitle(
+    val layout: androidx.compose.ui.text.TextLayoutResult,
+    val outlineLayout: androidx.compose.ui.text.TextLayoutResult,
+    val lineLeft: Float,
+    val lineRight: Float,
+    val lineWidth: Float
+)
 
 internal fun subtitleFileColor(color: Color, brightness: Float, textAlpha: Float): Color =
     Color(

@@ -386,9 +386,16 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                     val playingNow = view.isPlayingNow()
                     subtitleCueTracker.updateText(view.currentSubtitleText())
                     val cacheBuffering = view.isPausedForCacheNow() || view.isCoreIdleNow()
+                    val optimizeTick = playbackPerformanceOptimizationsEnabled
+                    val cachedFromRequestedMedia = if (optimizeTick) view.isPositionFromRequestedMedia() else false
                     var firstFrameReady = hasRenderedFirstFrame
                         if (!firstFrameReady) {
-                            firstFrameReady = view.isPositionFromRequestedMedia() &&
+                            val fromRequestedForFirstFrame = if (optimizeTick) {
+                                cachedFromRequestedMedia
+                            } else {
+                                view.isPositionFromRequestedMedia()
+                            }
+                            firstFrameReady = fromRequestedForFirstFrame &&
                                 (pos > 0L || (playingNow && !cacheBuffering && playerDuration > 0L))
                             if (firstFrameReady) {
                                 hasRenderedFirstFrame = true
@@ -423,18 +430,25 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                     }
                     val displayPosition = pendingPreviewSeekPosition ?: pos
                     val playingForWatchClock = playingNow && !cacheBuffering
+                    val fromRequestedMedia = if (optimizeTick) {
+                        cachedFromRequestedMedia
+                    } else {
+                        view.isPositionFromRequestedMedia()
+                    }
+                    val isLiveStreamNow = if (optimizeTick) view.isLiveStreamNow() else false
                     mpvDurationGrowth = LivePlaybackUiPolicy.nextDurationGrowth(
                         previous = mpvDurationGrowth,
                         mediaKey = currentStreamUrl,
                         durationMs = playerDuration,
-                        fromRequestedMedia = view.isPositionFromRequestedMedia()
+                        fromRequestedMedia = fromRequestedMedia
                     )
                     publishPlaybackTimeline(
                         currentPosition = displayPosition,
                         duration = playerDuration,
                         bufferedPosition = (pos + (view.demuxerCacheDurationSec() * 1000.0).toLong())
                             .coerceAtLeast(displayPosition),
-                        playerReportsLive = (view.isPositionFromRequestedMedia() && view.isLiveStreamNow()) || mpvDurationGrowth.grew,
+                        playerReportsLive = ((if (optimizeTick) fromRequestedMedia else view.isPositionFromRequestedMedia()) &&
+                            (if (optimizeTick) isLiveStreamNow else view.isLiveStreamNow())) || mpvDurationGrowth.grew,
                         isPlaying = playingForWatchClock
                     )
                     // Prefer the largest known duration; MPV can report a shorter one transiently.
@@ -446,22 +460,47 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                     val eofNow = view.isEofReached()
                     if (!eofNow) mpvEofSeenClear = true
                     val mpvEofReached = mpvEofSeenClear && eofNow
-                    val naturalEnded = !view.isLiveStreamNow() && (nearEnd || mpvEofReached) && shouldTreatAsNaturalPlaybackCompletion(
+                    val naturalEnded = !(if (optimizeTick) isLiveStreamNow else view.isLiveStreamNow()) &&
+                        (nearEnd || mpvEofReached) && shouldTreatAsNaturalPlaybackCompletion(
                         hasRenderedFirstFrame = firstFrameReady,
                         hasFatalError = !_uiState.value.error.isNullOrBlank(),
                         durationMs = effectiveDuration
                     )
                     val wasEnded = _uiState.value.playbackEnded
-                    _uiState.update { state ->
-                        state.copy(
-                            isPlaying = playingNow,
-                            isBuffering = if (naturalEnded) false else (!firstFrameReady || cacheBuffering),
-                            showLoadingOverlay = if (state.loadingOverlayEnabled) !firstFrameReady else false,
-                            // Snap the loading-logo fill to 100% once playback is
-                            // ready so the logo finishes filling on dismissal.
-                            loadingProgress = if (firstFrameReady && state.loadingProgress != null) 1f else state.loadingProgress,
-                            playbackEnded = naturalEnded
-                        )
+                    if (optimizeTick) {
+                        val nextIsBuffering = if (naturalEnded) false else (!firstFrameReady || cacheBuffering)
+                        _uiState.update { state ->
+                            val nextShowLoadingOverlay = if (state.loadingOverlayEnabled) !firstFrameReady else false
+                            val nextLoadingProgress = if (firstFrameReady && state.loadingProgress != null) 1f else state.loadingProgress
+                            if (state.isPlaying == playingNow &&
+                                state.isBuffering == nextIsBuffering &&
+                                state.showLoadingOverlay == nextShowLoadingOverlay &&
+                                state.loadingProgress == nextLoadingProgress &&
+                                state.playbackEnded == naturalEnded
+                            ) {
+                                state
+                            } else {
+                                state.copy(
+                                    isPlaying = playingNow,
+                                    isBuffering = nextIsBuffering,
+                                    showLoadingOverlay = nextShowLoadingOverlay,
+                                    loadingProgress = nextLoadingProgress,
+                                    playbackEnded = naturalEnded
+                                )
+                            }
+                        }
+                    } else {
+                        _uiState.update { state ->
+                            state.copy(
+                                isPlaying = playingNow,
+                                isBuffering = if (naturalEnded) false else (!firstFrameReady || cacheBuffering),
+                                showLoadingOverlay = if (state.loadingOverlayEnabled) !firstFrameReady else false,
+                                // Snap the loading-logo fill to 100% once playback is
+                                // ready so the logo finishes filling on dismissal.
+                                loadingProgress = if (firstFrameReady && state.loadingProgress != null) 1f else state.loadingProgress,
+                                playbackEnded = naturalEnded
+                            )
+                        }
                     }
                     if (playingForWatchClock) tryShowParentalGuide()
                     // libmpv has no Media3 listener callbacks. Keep Android's active media

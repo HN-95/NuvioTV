@@ -38,6 +38,7 @@ internal fun PlayerOverlayScaffold(
     dismissOnBackgroundClick: Boolean = false,
     overlayTint: Color = Color.Black.copy(alpha = 0.34f),
     scrimEnabled: Boolean = true,
+    contentBrightness: Float = 1f,
     contentPadding: PaddingValues = PaddingValues(),
     topEndContent: (@Composable () -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
@@ -59,6 +60,7 @@ internal fun PlayerOverlayScaffold(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .playerControlsBrightness(contentBrightness)
                 .then(
                     if (dismissOnBackgroundClick) {
                         Modifier.pointerInput(Unit) {

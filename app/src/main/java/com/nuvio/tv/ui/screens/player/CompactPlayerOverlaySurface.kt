@@ -91,6 +91,7 @@ internal fun CompactOverlaySlideHost(
     modifier: Modifier = Modifier,
     captureKeys: Boolean = false,
     dismissOnBackgroundClick: Boolean = false,
+    contentBrightness: Float = 1f,
     contentAlignment: Alignment = Alignment.CenterEnd,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -118,6 +119,7 @@ internal fun CompactOverlaySlideHost(
             contentAlignment = contentAlignment,
             modifier = Modifier
                 .fillMaxSize()
+                .playerControlsBrightness(contentBrightness)
                 .then(
                     if (dismissOnBackgroundClick) {
                         Modifier.pointerInput(Unit) {

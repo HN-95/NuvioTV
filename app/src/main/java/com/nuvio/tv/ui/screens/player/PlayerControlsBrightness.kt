@@ -14,10 +14,16 @@ import androidx.compose.ui.unit.dp
  * drawn over HDR video are not rendered at full graphics brightness. A factor of 1 or more
  * leaves the node untouched and adds no offscreen layer.
  */
-internal fun Modifier.playerControlsBrightness(factor: Float): Modifier {
+internal fun Modifier.playerControlsBrightness(
+    factor: Float,
+    skipWhenEmpty: Boolean = false
+): Modifier {
     if (factor >= 1f) return this
     val scale = factor.coerceIn(0f, 1f)
     return this.drawWithCache {
+        if (skipWhenEmpty && (size.width <= 0f || size.height <= 0f)) {
+            return@drawWithCache onDrawWithContent { drawContent() }
+        }
         val paint = Paint().apply {
             colorFilter = ColorFilter.colorMatrix(
                 ColorMatrix().apply { setToScale(scale, scale, scale, 1f) }

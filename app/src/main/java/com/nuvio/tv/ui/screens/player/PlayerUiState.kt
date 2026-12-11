@@ -98,6 +98,7 @@ data class PlayerUiState(
     val pauseOverlayEnabled: Boolean = true,
     val osdClockEnabled: Boolean = true,
     val compactPlayerOverlaysEnabled: Boolean = false,
+    val playbackPerformanceOptimizationsEnabled: Boolean = false,
     val transparentLetterbox: Boolean = false,
     val playerStatsHudEnabled: Boolean = false,
     val playerStatsHudButtonAvailable: Boolean = false,

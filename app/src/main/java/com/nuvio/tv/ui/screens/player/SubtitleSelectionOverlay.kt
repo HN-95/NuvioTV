@@ -120,6 +120,7 @@ internal fun SubtitleSelectionOverlay(
     onEvent: (PlayerEvent) -> Unit,
     onDismiss: () -> Unit,
     compactMode: Boolean = false,
+    contentBrightness: Float = 1f,
     modifier: Modifier = Modifier
 ) {
     val autoSyncEnabled by AutoSyncPreferences.enabled.collectAsState()
@@ -441,6 +442,7 @@ internal fun SubtitleSelectionOverlay(
             onDismiss = onDismiss,
             modifier = modifier,
             captureKeys = false,
+            contentBrightness = contentBrightness,
             contentAlignment = Alignment.CenterEnd
         ) {
             LaunchedEffect(visible) {
@@ -723,6 +725,7 @@ internal fun SubtitleSelectionOverlay(
         onDismiss = onDismiss,
         modifier = modifier,
         captureKeys = false,
+        contentBrightness = contentBrightness,
         contentPadding = PaddingValues(start = 52.dp, end = 52.dp, top = 36.dp, bottom = 76.dp)
     ) {
         LaunchedEffect(visible) {

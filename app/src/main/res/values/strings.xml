@@ -797,6 +797,8 @@
     <string name="playback_osd_clock">OSD Clock</string>
     <string name="playback_compact_player_overlays">Compact Translucent Player UI</string>
     <string name="playback_compact_player_overlays_sub">Use smaller floating translucent menus instead of full-screen overlays so the video stays visible.</string>
+    <string name="playback_performance_optimizations">Performance Optimizations</string>
+    <string name="playback_performance_optimizations_sub">Reduce UI recomposition, GPU layers, and background polling during playback without removing features.</string>
     <string name="player_audio_tab_tracks">Tracks</string>
     <string name="player_audio_tab_tuning">Tuning</string>
     <string name="player_subtitle_tab_tracks">Tracks</string>

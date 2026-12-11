@@ -94,6 +94,16 @@ internal class PlayerPlaybackAnalyticsDiagnostics {
     private var initializationStartedAtWallTimeMs: Long = 0L
     private var startPositionMs: Long? = null
     private var lastHealthSnapshotAtElapsedMs: Long = 0L
+    @Volatile
+    private var optimizeHotPath: Boolean = false
+    @Volatile
+    private var issueReportsEnabled: Boolean = false
+    private var lastFrameOffsetRecordElapsedMs: Long = 0L
+
+    fun setHotPathOptimization(optimizeHotPath: Boolean, issueReportsEnabled: Boolean) {
+        this.optimizeHotPath = optimizeHotPath
+        this.issueReportsEnabled = issueReportsEnabled
+    }
 
     fun setTraceContext(host: String?, engine: String?) {
         traceHost = host?.takeIf { it.isNotBlank() } ?: "unknown"
@@ -117,6 +127,7 @@ internal class PlayerPlaybackAnalyticsDiagnostics {
     fun reset() {
         sessionStartedAtElapsedMs = SystemClock.elapsedRealtime()
         sessionStartedAtWallTimeMs = System.currentTimeMillis()
+        lastFrameOffsetRecordElapsedMs = 0L
         events.clear()
         healthSnapshots.clear()
         eventCount = 0
@@ -449,6 +460,14 @@ internal class PlayerPlaybackAnalyticsDiagnostics {
         if (frameCount > 0) {
             videoFrameProcessingOffsetTotalUs += totalProcessingOffsetUs
             videoFrameProcessingOffsetCount += frameCount
+        }
+        if (optimizeHotPath) {
+            if (!issueReportsEnabled) return
+            val now = SystemClock.elapsedRealtime()
+            if (lastFrameOffsetRecordElapsedMs != 0L && now - lastFrameOffsetRecordElapsedMs < 5_000L) {
+                return
+            }
+            lastFrameOffsetRecordElapsedMs = now
         }
         record(
             name = "video_frame_processing_offset",

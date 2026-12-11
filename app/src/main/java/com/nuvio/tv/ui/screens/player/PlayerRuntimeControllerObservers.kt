@@ -410,6 +410,7 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
                     pauseOverlayEnabled = settings.pauseOverlayEnabled,
                     osdClockEnabled = settings.osdClockEnabled,
                     compactPlayerOverlaysEnabled = settings.compactPlayerOverlaysEnabled,
+                    playbackPerformanceOptimizationsEnabled = settings.playbackPerformanceOptimizationsEnabled,
                     chaptersEnabled = settings.exoChaptersEnabled,
                     showChapterTitle = settings.chapterTitleEnabled,
                     // Turning chapters off hides them at once; skip intro keeps its own copy.
@@ -455,6 +456,11 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             }
 
             bufferLogsEnabled = settings.enableBufferLogs
+            playbackPerformanceOptimizationsEnabled = settings.playbackPerformanceOptimizationsEnabled
+            playbackAnalyticsDiagnostics.setHotPathOptimization(
+                optimizeHotPath = settings.playbackPerformanceOptimizationsEnabled,
+                issueReportsEnabled = settings.playbackIssueReportsEnabled
+            )
             if (settings.frameRateMatchingMode == FrameRateMatchingMode.OFF) {
                 frameRateProbeJob?.cancel()
                 _uiState.update {
