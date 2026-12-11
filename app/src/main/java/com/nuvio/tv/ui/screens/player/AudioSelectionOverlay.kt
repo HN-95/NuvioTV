@@ -89,9 +89,12 @@ internal fun AudioSelectionOverlay(
     onNightModeChange: (NightMode) -> Unit,
     onPersistAmplificationChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
+    compactMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val tracksFocusRequester = remember { FocusRequester() }
+    val tracksTabFocusRequester = remember { FocusRequester() }
+    val tuningTabFocusRequester = remember { FocusRequester() }
     val delayMinusFocusRequester = remember { FocusRequester() }
     val delayPlusFocusRequester = remember { FocusRequester() }
     val ampMinusFocusRequester = remember { FocusRequester() }
@@ -115,26 +118,41 @@ internal fun AudioSelectionOverlay(
     var pendingControlFocusTarget by rememberSaveable {
         mutableStateOf<AudioControlFocusTarget?>(null)
     }
+    var compactTabId by remember(visible, compactMode) {
+        mutableStateOf(if (tracks.isNotEmpty()) "tracks" else "tuning")
+    }
+    val initialControlsFocusRequester = when {
+        canDecreaseDelay -> delayMinusFocusRequester
+        canIncreaseDelay -> delayPlusFocusRequester
+        canDecreaseAmp -> ampMinusFocusRequester
+        canIncreaseAmp -> ampPlusFocusRequester
+        canDecreaseCenterMix -> centerMinusFocusRequester
+        canIncreaseCenterMix -> centerPlusFocusRequester
+        else -> persistFocusRequester
+    }
 
-    LaunchedEffect(visible, tracks, selectedIndex) {
+    LaunchedEffect(visible, tracks, selectedIndex, compactMode) {
         if (!visible) return@LaunchedEffect
 
         if (tracks.isNotEmpty()) {
             val selectedListIndex = tracks.indexOfFirst { it.index == selectedIndex }.takeIf { it >= 0 } ?: 0
             listState.scrollToItem(selectedListIndex)
             delay(120)
-            runCatching { tracksFocusRequester.requestFocus() }
+            if (!compactMode || compactTabId == "tracks") {
+                runCatching { tracksFocusRequester.requestFocus() }
+            }
         } else {
             delay(120)
-            val initialControlsFocusRequester = when {
-                canDecreaseDelay -> delayMinusFocusRequester
-                canIncreaseDelay -> delayPlusFocusRequester
-                canDecreaseAmp -> ampMinusFocusRequester
-                canIncreaseAmp -> ampPlusFocusRequester
-                canDecreaseCenterMix -> centerMinusFocusRequester
-                canIncreaseCenterMix -> centerPlusFocusRequester
-                else -> persistFocusRequester
-            }
+            runCatching { initialControlsFocusRequester.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(visible, compactMode, compactTabId) {
+        if (!visible || !compactMode) return@LaunchedEffect
+        delay(60)
+        if (compactTabId == "tracks" && tracks.isNotEmpty()) {
+            runCatching { tracksFocusRequester.requestFocus() }
+        } else if (compactTabId == "tuning") {
             runCatching { initialControlsFocusRequester.requestFocus() }
         }
     }
@@ -166,6 +184,114 @@ internal fun AudioSelectionOverlay(
         delay(200)
         runCatching { controlFocusRequester.requestFocus() }
         pendingControlFocusTarget = null
+    }
+
+    if (compactMode) {
+        CompactOverlaySlideHost(
+            visible = visible,
+            onDismiss = onDismiss,
+            modifier = modifier,
+            captureKeys = false,
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            Column(
+                modifier = Modifier
+                    .width(CompactQuickOverlayWidth)
+                    .fillMaxHeight()
+                    .compactGlassPanel()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.audio_dialog_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White
+                    )
+                    val summaryParts = buildList {
+                        if (currentDelayMs != 0) add(formatAudioDelay(currentDelayMs))
+                        if (currentDb != 0) add("+${currentDb}dB")
+                        if (nightMode != NightMode.OFF) add(nightModeLevelLabel(nightMode))
+                    }
+                    if (summaryParts.isNotEmpty()) {
+                        Text(
+                            text = summaryParts.joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.68f)
+                        )
+                    }
+                }
+
+                val tabs = listOf(
+                    CompactOverlayTab(
+                        id = "tracks",
+                        label = stringResource(R.string.player_audio_tab_tracks),
+                        focusRequester = tracksTabFocusRequester
+                    ),
+                    CompactOverlayTab(
+                        id = "tuning",
+                        label = stringResource(R.string.player_audio_tab_tuning),
+                        focusRequester = tuningTabFocusRequester
+                    )
+                )
+                CompactOverlayTabBar(
+                    tabs = tabs,
+                    selectedTabId = compactTabId,
+                    onSelectTab = { compactTabId = it },
+                    downFocusRequester = when {
+                        compactTabId == "tracks" && tracks.isNotEmpty() -> tracksFocusRequester
+                        compactTabId == "tuning" -> initialControlsFocusRequester
+                        else -> null
+                    }
+                )
+
+                if (compactTabId == "tracks") {
+                    AudioTracksContent(
+                        tracks = tracks,
+                        selectedIndex = selectedIndex,
+                        listState = listState,
+                        initialFocusRequester = tracksFocusRequester,
+                        rightFocusRequester = tuningTabFocusRequester,
+                        onTrackFocused = { lastFocusedAudioIndex = it },
+                        onTrackSelected = onTrackSelected
+                    )
+                } else {
+                    AudioControlsContent(
+                        audioDelayMs = audioDelayMs,
+                        audioAmplificationDb = audioAmplificationDb,
+                        isAmplificationAvailable = isAmplificationAvailable,
+                        centerMixLevelDb = centerMixLevelDb,
+                        isCenterMixAvailable = isCenterMixAvailable,
+                        nightMode = nightMode,
+                        isNightModeAvailable = isNightModeAvailable,
+                        persistAmplification = persistAmplification,
+                        delayMinusFocusRequester = delayMinusFocusRequester,
+                        delayPlusFocusRequester = delayPlusFocusRequester,
+                        ampMinusFocusRequester = ampMinusFocusRequester,
+                        ampPlusFocusRequester = ampPlusFocusRequester,
+                        centerMinusFocusRequester = centerMinusFocusRequester,
+                        centerPlusFocusRequester = centerPlusFocusRequester,
+                        nightModeFocusRequester = nightModeFocusRequester,
+                        persistFocusRequester = persistFocusRequester,
+                        leftFocusRequester = tracksTabFocusRequester,
+                        topFocusRequester = tuningTabFocusRequester,
+                        onAudioDelayChange = onAudioDelayChange,
+                        onAmplificationChange = { nextDb, focusTarget ->
+                            pendingControlFocusTarget = focusTarget
+                            onAmplificationChange(nextDb)
+                        },
+                        onCenterMixLevelChange = onCenterMixLevelChange,
+                        onNightModeChange = onNightModeChange,
+                        onPersistAmplificationChange = onPersistAmplificationChange
+                    )
+                }
+            }
+        }
+        return
     }
 
     PlayerOverlayScaffold(
@@ -200,15 +326,7 @@ internal fun AudioSelectionOverlay(
                         selectedIndex = selectedIndex,
                         listState = listState,
                         initialFocusRequester = tracksFocusRequester,
-                        rightFocusRequester = when {
-                            canDecreaseDelay -> delayMinusFocusRequester
-                            canIncreaseDelay -> delayPlusFocusRequester
-                            canDecreaseAmp -> ampMinusFocusRequester
-                            canIncreaseAmp -> ampPlusFocusRequester
-                            canDecreaseCenterMix -> centerMinusFocusRequester
-                            canIncreaseCenterMix -> centerPlusFocusRequester
-                            else -> persistFocusRequester
-                        },
+                        rightFocusRequester = initialControlsFocusRequester,
                         onTrackFocused = { lastFocusedAudioIndex = it },
                         onTrackSelected = onTrackSelected
                     )
@@ -414,6 +532,7 @@ private fun AudioControlsContent(
     nightModeFocusRequester: FocusRequester,
     persistFocusRequester: FocusRequester,
     leftFocusRequester: FocusRequester,
+    topFocusRequester: FocusRequester? = null,
     onAudioDelayChange: (Int) -> Unit,
     onAmplificationChange: (Int, AudioControlFocusTarget) -> Unit,
     onCenterMixLevelChange: (Int) -> Unit,
@@ -524,7 +643,7 @@ private fun AudioControlsContent(
             plusFocusRequester = delayPlusFocusRequester,
             minusLeftFocusRequester = leftFocusRequester,
             plusLeftFocusRequester = delayPlusLeftFocusRequester,
-            upFocusRequester = null,
+            upFocusRequester = topFocusRequester,
             downFocusRequester = firstAmpFocusRequester,
             onDecrease = {
                 val nextDelayMs = currentDelayMs - AUDIO_DELAY_STEP_MS

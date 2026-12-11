@@ -53,7 +53,10 @@ import com.nuvio.tv.core.party.PartyProfile
 import com.nuvio.tv.core.party.PartyUiState
 import com.nuvio.tv.ui.screens.detail.formatPlaybackTime
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
+import com.nuvio.tv.ui.screens.player.CompactOverlayEdgePadding
+import com.nuvio.tv.ui.screens.player.CompactSidePanelWidth
 import com.nuvio.tv.ui.screens.player.DialogButton
+import com.nuvio.tv.ui.screens.player.compactGlassPanel
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 @Composable
@@ -75,16 +78,25 @@ fun PartyPanel(
     behindMs: Long?,
     onCatchUp: () -> Unit,
     onClose: () -> Unit,
+    compactMode: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = modifier
-            .fillMaxHeight()
-            .width(520.dp)
-            .clip(RoundedCornerShape(topStart = NuvioTheme.spacing.lg, bottomStart = NuvioTheme.spacing.lg))
-            .background(NuvioTheme.colors.BackgroundElevated),
+        modifier = if (compactMode) {
+            modifier
+                .padding(CompactOverlayEdgePadding)
+                .fillMaxHeight()
+                .width(CompactSidePanelWidth)
+                .compactGlassPanel()
+        } else {
+            modifier
+                .fillMaxHeight()
+                .width(520.dp)
+                .clip(RoundedCornerShape(topStart = NuvioTheme.spacing.lg, bottomStart = NuvioTheme.spacing.lg))
+                .background(NuvioTheme.colors.BackgroundElevated)
+        },
     ) {
-        Column(modifier = Modifier.padding(NuvioTheme.spacing.xl)) {
+        Column(modifier = Modifier.padding(if (compactMode) 14.dp else NuvioTheme.spacing.xl)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

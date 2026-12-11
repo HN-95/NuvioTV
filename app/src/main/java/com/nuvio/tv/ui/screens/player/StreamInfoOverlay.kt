@@ -16,7 +16,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,6 +64,7 @@ fun StreamInfoOverlay(
     hudEnabled: Boolean,
     hudButtonShown: Boolean,
     onToggleHud: () -> Unit,
+    compactMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val hudFocusRequester = remember { FocusRequester() }
@@ -90,7 +94,12 @@ fun StreamInfoOverlay(
             runCatching { hudFocusRequester.requestFocus() }.isSuccess
         },
         dismissOnCenter = !hudButtonShown,
-        contentPadding = PaddingValues(start = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl, top = 36.dp, bottom = 36.dp)
+        scrimEnabled = !compactMode,
+        contentPadding = if (compactMode) {
+            PaddingValues(CompactOverlayEdgePadding)
+        } else {
+            PaddingValues(start = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl, top = 36.dp, bottom = 36.dp)
+        }
     ) {
         // Someone who never turned the overlay on has no use for a control they cannot interpret.
         if (hudButtonShown) {
@@ -105,7 +114,16 @@ fun StreamInfoOverlay(
         }
         if (data != null) {
             Column(
-                modifier = Modifier.align(Alignment.BottomStart),
+                modifier = if (compactMode) {
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .widthIn(max = 400.dp)
+                        .compactGlassPanel()
+                        .verticalScroll(rememberScrollState())
+                        .padding(14.dp)
+                } else {
+                    Modifier.align(Alignment.BottomStart)
+                },
                 verticalArrangement = Arrangement.Bottom
             ) {
                 StreamInfoContent(data = data)

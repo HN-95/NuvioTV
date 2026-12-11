@@ -76,7 +76,8 @@ internal fun SubtitleTimingDialog(
     errorMessage: String?,
     isLoadingCues: Boolean,
     onCaptureNow: () -> Unit,
-    onCueSelected: (SubtitleSyncCue) -> Unit
+    onCueSelected: (SubtitleSyncCue) -> Unit,
+    compactMode: Boolean = false
 ) {
     val syncButtonFocusRequester = remember { FocusRequester() }
     val rawAnchorMs = capturedVideoMs ?: currentPositionMs
@@ -107,20 +108,30 @@ internal fun SubtitleTimingDialog(
     }
 
     Box(
-        modifier = modifier
-            .fillMaxWidth(if (stage == SyncStage.PICK_LINE) 0.94f else 0.6f)
-            .clip(RoundedCornerShape(NuvioTheme.spacing.xl))
-            .background(
-                if (stage == SyncStage.PICK_LINE) {
-                    Color(0x2E090909)
-                } else {
-                    Color(0x47090909)
-                }
-            )
-            .padding(
-                horizontal = if (stage == SyncStage.PICK_LINE) 26.dp else 34.dp,
-                vertical = if (stage == SyncStage.PICK_LINE) 20.dp else 30.dp
-            )
+        modifier = if (compactMode) {
+            modifier
+                .fillMaxWidth(if (stage == SyncStage.PICK_LINE) 0.56f else 0.42f)
+                .compactGlassPanel()
+                .padding(
+                    horizontal = if (stage == SyncStage.PICK_LINE) 18.dp else 22.dp,
+                    vertical = if (stage == SyncStage.PICK_LINE) 14.dp else 18.dp
+                )
+        } else {
+            modifier
+                .fillMaxWidth(if (stage == SyncStage.PICK_LINE) 0.94f else 0.6f)
+                .clip(RoundedCornerShape(NuvioTheme.spacing.xl))
+                .background(
+                    if (stage == SyncStage.PICK_LINE) {
+                        Color(0x2E090909)
+                    } else {
+                        Color(0x47090909)
+                    }
+                )
+                .padding(
+                    horizontal = if (stage == SyncStage.PICK_LINE) 26.dp else 34.dp,
+                    vertical = if (stage == SyncStage.PICK_LINE) 20.dp else 30.dp
+                )
+        }
     ) {
         when (stage) {
             SyncStage.WAIT_FOR_SYNC -> {

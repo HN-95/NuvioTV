@@ -154,6 +154,13 @@ internal fun PlaybackPlayerInterfaceSection(
     val internalPlayer = settings.playerPreference != PlayerPreference.EXTERNAL
 
     SettingsToggleRow(
+        title = stringResource(R.string.playback_compact_player_overlays),
+        subtitle = stringResource(R.string.playback_compact_player_overlays_sub),
+        checked = settings.compactPlayerOverlaysEnabled,
+        onToggle = { onUpdate { setCompactPlayerOverlaysEnabled(!settings.compactPlayerOverlaysEnabled) } },
+        enabled = internalPlayer
+    )
+    SettingsToggleRow(
         title = stringResource(R.string.playback_loading_overlay),
         subtitle = stringResource(R.string.playback_loading_overlay_sub),
         checked = settings.loadingOverlayEnabled,

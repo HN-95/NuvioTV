@@ -368,7 +368,9 @@ fun PlayerScreen(
             returnToDetailsFromEndPrompt()
         } else if (uiState.error != null) {
             exitPlayerFromError()
-        } else if (uiState.showAudioOverlay || uiState.showSubtitleOverlay) {
+        } else if (uiState.showAudioOverlay || uiState.showSubtitleOverlay ||
+            uiState.showSpeedDialog || uiState.showDiscTitlesDialog
+        ) {
             viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay)
         } else if (uiState.showStreamInfoOverlay) {
             dismissStreamInfoOverlay()
@@ -1472,6 +1474,7 @@ fun PlayerScreen(
             hudEnabled = uiState.playerStatsHudEnabled,
             hudButtonShown = uiState.playerStatsHudButtonAvailable,
             onToggleHud = { viewModel.onEvent(PlayerEvent.OnTogglePlayerStatsHud) },
+            compactMode = uiState.compactPlayerOverlaysEnabled,
             modifier = Modifier
                 .fillMaxSize()
                 .zIndex(2.6f)
@@ -1919,7 +1922,8 @@ fun PlayerScreen(
 
         // Chapters side panel (slides in from right, over a scrim)
         AnimatedVisibility(
-            visible = uiState.showChaptersPanel && uiState.chapters.isNotEmpty() && uiState.error == null,
+            visible = uiState.showChaptersPanel && uiState.chapters.isNotEmpty() &&
+                uiState.error == null && !uiState.compactPlayerOverlaysEnabled,
             enter = fadeIn(animationSpec = tween(120)),
             exit = fadeOut(animationSpec = tween(120))
         ) {
@@ -1944,6 +1948,7 @@ fun PlayerScreen(
                     focusRequester = chaptersFocusRequester,
                     onChapterSelected = { viewModel.onEvent(PlayerEvent.OnSelectChapter(it)) },
                     onClose = { viewModel.onEvent(PlayerEvent.OnDismissChaptersPanel) },
+                    compactMode = uiState.compactPlayerOverlaysEnabled,
                     modifier = Modifier.align(Alignment.CenterEnd)
                 )
             }
@@ -1952,7 +1957,7 @@ fun PlayerScreen(
         // Episodes/streams side panel (slides in from right)
         AnimatedVisibility(
             visible = uiState.showEpisodesPanel && uiState.error == null &&
-                !uiState.showEpisodeAutoPlayLoadingOverlay,
+                !uiState.showEpisodeAutoPlayLoadingOverlay && !uiState.compactPlayerOverlaysEnabled,
             enter = fadeIn(animationSpec = tween(120)),
             exit = fadeOut(animationSpec = tween(120))
         ) {
@@ -1993,6 +1998,7 @@ fun PlayerScreen(
                         viewModel.onEvent(PlayerEvent.OnEpisodeSelected(it, manualSelection = true))
                     },
                     onStreamSelected = { viewModel.onEvent(PlayerEvent.OnEpisodeStreamSelected(it)) },
+                    compactMode = uiState.compactPlayerOverlaysEnabled,
                     modifier = Modifier.align(Alignment.CenterEnd)
                 )
             }
@@ -2000,13 +2006,13 @@ fun PlayerScreen(
 
         // Sources panel scrim
         AnimatedVisibility(
-            visible = uiState.showSourcesPanel && uiState.error == null,
+            visible = uiState.showSourcesPanel && uiState.error == null && !uiState.compactPlayerOverlaysEnabled,
             enter = fadeIn(animationSpec = tween(120)),
             exit = fadeOut(animationSpec = tween(120))
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.45f))
             )
         }
@@ -2040,13 +2046,14 @@ fun PlayerScreen(
                     onAddonFilterSelected = { viewModel.onEvent(PlayerEvent.OnSourceAddonFilterSelected(it)) },
                     onStreamSelected = { viewModel.onEvent(PlayerEvent.OnSourceStreamSelected(it)) },
                     onExpandStreams = { viewModel.controller.expandSourceFilteredStreamsIfNeeded() },
+                    compactMode = uiState.compactPlayerOverlaysEnabled,
                     modifier = Modifier.align(Alignment.CenterEnd)
                 )
             }
         }
 
         AnimatedVisibility(
-            visible = uiState.showPartyPanel && uiState.error == null,
+            visible = uiState.showPartyPanel && uiState.error == null && !uiState.compactPlayerOverlaysEnabled,
             enter = fadeIn(animationSpec = tween(120)),
             exit = fadeOut(animationSpec = tween(120))
         ) {
@@ -2103,6 +2110,7 @@ fun PlayerScreen(
                         viewModel.onEvent(PlayerEvent.OnDismissPartyPanel)
                     },
                     onClose = { viewModel.onEvent(PlayerEvent.OnDismissPartyPanel) },
+                    compactMode = uiState.compactPlayerOverlaysEnabled,
                     modifier = Modifier.align(Alignment.CenterEnd)
                 )
             }
@@ -2110,7 +2118,7 @@ fun PlayerScreen(
 
         // Subtitle style panel scrim
         AnimatedVisibility(
-            visible = uiState.showSubtitleStylePanel && uiState.error == null,
+            visible = uiState.showSubtitleStylePanel && uiState.error == null && !uiState.compactPlayerOverlaysEnabled,
             enter = fadeIn(animationSpec = tween(120)),
             exit = fadeOut(animationSpec = tween(120))
         ) {
@@ -2153,6 +2161,7 @@ fun PlayerScreen(
                     },
                     isStyleDisabledByLibass = isAssStyleRestricted,
                     supportsAssStyleCustomization = supportsAssStyleCustomization,
+                    compactMode = uiState.compactPlayerOverlaysEnabled,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                 )
@@ -2183,6 +2192,7 @@ fun PlayerScreen(
             },
             onNightModeChange = { viewModel.onEvent(PlayerEvent.OnSetNightMode(it)) },
             onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
+            compactMode = uiState.compactPlayerOverlaysEnabled,
             modifier = Modifier
                 .fillMaxSize()
                 .zIndex(2.6f)
@@ -2211,6 +2221,7 @@ fun PlayerScreen(
             onDisableSubtitles = { viewModel.onEvent(PlayerEvent.OnDisableSubtitles) },
             onEvent = { viewModel.onEvent(it) },
             onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
+            compactMode = uiState.compactPlayerOverlaysEnabled,
             modifier = Modifier
                 .fillMaxSize()
                 .zIndex(2.6f)
@@ -2237,7 +2248,8 @@ fun PlayerScreen(
                 .zIndex(2.35f)
                 .then(playerControlsDim),
             captureKeys = false,
-            contentPadding = PaddingValues(top = 44.dp)
+            scrimEnabled = !uiState.compactPlayerOverlaysEnabled,
+            contentPadding = PaddingValues(top = if (uiState.compactPlayerOverlaysEnabled) 18.dp else 44.dp)
         ) {
             SubtitleTimingDialogHost(
                 viewModel = viewModel,
@@ -2252,7 +2264,8 @@ fun PlayerScreen(
                 onCaptureNow = { viewModel.onEvent(PlayerEvent.OnCaptureSubtitleAutoSyncTime) },
                 onCueSelected = { cue ->
                     viewModel.onEvent(PlayerEvent.OnApplySubtitleAutoSyncCue(cue.startTimeMs))
-                }
+                },
+                compactMode = uiState.compactPlayerOverlaysEnabled
             )
         }
 
@@ -2261,7 +2274,9 @@ fun PlayerScreen(
                 titles = uiState.discTitles,
                 currentTitle = uiState.currentDiscTitle,
                 onTitleSelected = { viewModel.onEvent(PlayerEvent.OnSelectDiscTitle(it)) },
-                onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) }
+                onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
+                compactMode = uiState.compactPlayerOverlaysEnabled,
+                brightness = uiState.playerControlsBrightness
             )
         }
 
@@ -2270,7 +2285,8 @@ fun PlayerScreen(
                 currentSpeed = uiState.playbackSpeed,
                 onSpeedSelected = { viewModel.onEvent(PlayerEvent.OnSetPlaybackSpeed(it)) },
                 onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
-                brightness = uiState.playerControlsBrightness
+                brightness = uiState.playerControlsBrightness,
+                compactMode = uiState.compactPlayerOverlaysEnabled
             )
         }
     }
@@ -3833,7 +3849,8 @@ private fun SubtitleTimingDialogHost(
     errorMessage: String?,
     isLoadingCues: Boolean,
     onCaptureNow: () -> Unit,
-    onCueSelected: (SubtitleSyncCue) -> Unit
+    onCueSelected: (SubtitleSyncCue) -> Unit,
+    compactMode: Boolean = false
 ) {
     val playbackTimeline by viewModel.playbackTimeline.collectAsState()
 
@@ -3848,7 +3865,8 @@ private fun SubtitleTimingDialogHost(
         errorMessage = errorMessage,
         isLoadingCues = isLoadingCues,
         onCaptureNow = onCaptureNow,
-        onCueSelected = onCueSelected
+        onCueSelected = onCueSelected,
+        compactMode = compactMode
     )
 }
 
@@ -4431,7 +4449,8 @@ private fun SpeedSelectionDialog(
     currentSpeed: Float,
     onSpeedSelected: (Float) -> Unit,
     onDismiss: () -> Unit,
-    brightness: Float = 1f
+    brightness: Float = 1f,
+    compactMode: Boolean = false
 ) {
     val selectedIndex = remember(currentSpeed) {
         PLAYBACK_SPEEDS.indices.minByOrNull { index ->
@@ -4445,6 +4464,51 @@ private fun SpeedSelectionDialog(
 
     LaunchedEffect(selectedIndex) {
         runCatching { speedFocusRequesters[selectedIndex].requestFocus() }
+    }
+
+    if (compactMode) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(2.6f)
+                .playerControlsBrightness(brightness)
+                .padding(CompactOverlayEdgePadding),
+            contentAlignment = Alignment.BottomEnd
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(248.dp)
+                    .compactGlassPanel()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.player_speed_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = NuvioTheme.colors.TextPrimary,
+                        modifier = Modifier.padding(bottom = 10.dp)
+                    )
+
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 280.dp),
+                        state = listState,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        contentPadding = PaddingValues(top = NuvioTheme.spacing.xs)
+                    ) {
+                        itemsIndexed(PLAYBACK_SPEEDS) { index, speed ->
+                            SpeedItem(
+                                modifier = Modifier.focusRequester(speedFocusRequesters[index]),
+                                speed = speed,
+                                isSelected = speed == currentSpeed,
+                                onClick = { onSpeedSelected(speed) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -4490,7 +4554,9 @@ private fun DiscTitlesDialog(
     titles: List<DiscTitle>,
     currentTitle: String?,
     onTitleSelected: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    compactMode: Boolean = false,
+    brightness: Float = 1f
 ) {
     val selectedIndex = remember(titles, currentTitle) {
         titles.indexOfFirst { it.name == currentTitle }.coerceAtLeast(0)
@@ -4500,6 +4566,51 @@ private fun DiscTitlesDialog(
 
     LaunchedEffect(selectedIndex) {
         runCatching { focusRequesters[selectedIndex].requestFocus() }
+    }
+
+    if (compactMode) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(2.6f)
+                .playerControlsBrightness(brightness)
+                .padding(CompactOverlayEdgePadding),
+            contentAlignment = Alignment.BottomEnd
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(CompactQuickOverlayWidth)
+                    .compactGlassPanel()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.player_disc_titles),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = NuvioTheme.colors.TextPrimary,
+                        modifier = Modifier.padding(bottom = 10.dp)
+                    )
+
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 300.dp),
+                        state = listState,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        contentPadding = PaddingValues(vertical = NuvioTheme.spacing.xs)
+                    ) {
+                        itemsIndexed(titles) { index, title ->
+                            DiscTitleItem(
+                                modifier = Modifier.focusRequester(focusRequesters[index]),
+                                title = title,
+                                isSelected = title.name == currentTitle,
+                                onClick = { onTitleSelected(title.name) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return
     }
 
     Dialog(onDismissRequest = onDismiss) {

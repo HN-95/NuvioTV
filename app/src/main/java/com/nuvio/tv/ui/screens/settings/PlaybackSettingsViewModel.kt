@@ -192,6 +192,10 @@ class PlaybackSettingsViewModel @Inject constructor(
         playerSettingsDataStore.setOsdClockEnabled(enabled)
     }
 
+    suspend fun setCompactPlayerOverlaysEnabled(enabled: Boolean) {
+        playerSettingsDataStore.setCompactPlayerOverlaysEnabled(enabled)
+    }
+
     suspend fun setTransparentLetterbox(enabled: Boolean) {
         deviceLocalPlayerPreferences.setTransparentLetterbox(enabled)
     }

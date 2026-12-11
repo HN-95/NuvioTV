@@ -76,7 +76,8 @@ internal fun SubtitleStyleSidePanel(
     modifier: Modifier = Modifier,
     isStyleDisabledByLibass: Boolean = false,
     supportsAssStyleCustomization: Boolean = false,
-    isEditingHdrStyle: Boolean = false
+    isEditingHdrStyle: Boolean = false,
+    compactMode: Boolean = false
 ) {
     val firstItemFocusRequester = remember { FocusRequester() }
     val dispatchStyleEvent: (PlayerEvent) -> Unit = { event ->
@@ -105,12 +106,21 @@ internal fun SubtitleStyleSidePanel(
     }
 
     Column(
-        modifier = modifier
-            .width(760.dp)
-            .height(330.dp)
-            .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
-            .background(Color(0xFF101010))
-            .padding(start = NuvioTheme.spacing.lg, end = NuvioTheme.spacing.lg, top = 22.dp, bottom = 10.dp)
+        modifier = if (compactMode) {
+            modifier
+                .padding(top = CompactOverlayEdgePadding)
+                .width(716.dp)
+                .height(296.dp)
+                .compactGlassPanel()
+                .padding(horizontal = 14.dp, vertical = 14.dp)
+        } else {
+            modifier
+                .width(760.dp)
+                .height(330.dp)
+                .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
+                .background(Color(0xFF101010))
+                .padding(start = NuvioTheme.spacing.lg, end = NuvioTheme.spacing.lg, top = 22.dp, bottom = 10.dp)
+        }
     ) {
         Box(
             modifier = Modifier.fillMaxWidth(),

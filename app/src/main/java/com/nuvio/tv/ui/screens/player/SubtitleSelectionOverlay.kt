@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
@@ -113,6 +114,7 @@ internal fun SubtitleSelectionOverlay(
     onDisableSubtitles: () -> Unit,
     onEvent: (PlayerEvent) -> Unit,
     onDismiss: () -> Unit,
+    compactMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val noneLabel = stringResource(R.string.subtitle_none)
@@ -403,6 +405,302 @@ internal fun SubtitleSelectionOverlay(
         requestStyleFocus(targetKey = styleTargetKey, reason = "option_to_style")
     }
 
+    val compactTracksTabFocusRequester = remember { FocusRequester() }
+    val compactLanguageTabFocusRequester = remember { FocusRequester() }
+    val compactStyleTabFocusRequester = remember { FocusRequester() }
+    var compactTabId by remember(visible, compactMode) {
+        mutableStateOf(
+            if (sessionInitialLanguageKey != SubtitleOffLanguageKey && sessionInitialSelectedOptionId != null) {
+                "tracks"
+            } else {
+                "language"
+            }
+        )
+    }
+
+    if (compactMode) {
+        CompactOverlaySlideHost(
+            visible = visible,
+            onDismiss = onDismiss,
+            modifier = modifier,
+            captureKeys = false,
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            LaunchedEffect(visible) {
+                if (!visible) return@LaunchedEffect
+                if (sessionInitialLanguageKey != SubtitleOffLanguageKey && sessionInitialSelectedOptionId != null) {
+                    compactTabId = "tracks"
+                    requestOptionFocus(
+                        targetId = sessionInitialSelectedOptionId,
+                        languageKey = sessionInitialLanguageKey,
+                        reason = "compact_overlay_open"
+                    )
+                } else {
+                    compactTabId = "language"
+                    requestLanguageFocus(sessionInitialLanguageKey)
+                }
+            }
+
+            LaunchedEffect(visible, compactTabId) {
+                if (!visible) return@LaunchedEffect
+                kotlinx.coroutines.delay(50)
+                when (compactTabId) {
+                    "language" -> requestLanguageFocus(lastFocusedLanguageKey)
+                    "tracks" -> if (selectedLanguageKey != SubtitleOffLanguageKey && subtitleOptions.isNotEmpty()) {
+                        requestOptionFocus(
+                            targetId = optionTargetId,
+                            languageKey = selectedLanguageKey,
+                            reason = "compact_tab_tracks"
+                        )
+                    }
+                    "style" -> requestStyleFocus(targetKey = styleTargetKey, reason = "compact_tab_style")
+                }
+            }
+
+            LaunchedEffect(visible, compactTabId, styleFocusToken) {
+                if (!visible || compactTabId != "style" || styleFocusToken <= 0) return@LaunchedEffect
+                val targetKey = pendingStyleFocusKey ?: return@LaunchedEffect
+                val requester = styleRequesters[targetKey] ?: run {
+                    pendingStyleFocusKey = null
+                    return@LaunchedEffect
+                }
+                val targetIndex = styleListIndexForFocusKey(
+                    focusKey = targetKey,
+                    hasHdrBrightnessItem = isEditingHdrStyle,
+                    hasCustomizeAssItem = supportsAssStyleCustomization
+                )
+                repeat(6) { attempt ->
+                    styleListState.scrollItemIntoView(targetIndex)
+                    requester.requestFocusAfterFrames(frames = if (attempt == 0) 2 else 1)
+                    if (activeRail == OverlayFocusRail.STYLE && activeStyleFocusKey == targetKey) {
+                        pendingStyleFocusKey = null
+                        return@LaunchedEffect
+                    }
+                }
+                pendingStyleFocusKey = null
+            }
+
+            val currentLanguageLabel = languageItems
+                .firstOrNull { it.key == selectedLanguageKey }
+                ?.label
+                ?: noneLabel
+
+            Column(
+                modifier = Modifier
+                    .width(CompactQuickOverlayWidth)
+                    .fillMaxHeight()
+                    .compactGlassPanel()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.subtitle_dialog_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White
+                    )
+                    Box(
+                        modifier = Modifier
+                            .background(Color.White.copy(alpha = 0.09f), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = currentLanguageLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                val compactTabs = listOf(
+                    CompactOverlayTab(
+                        id = "tracks",
+                        label = stringResource(R.string.player_subtitle_tab_tracks),
+                        focusRequester = compactTracksTabFocusRequester
+                    ),
+                    CompactOverlayTab(
+                        id = "language",
+                        label = stringResource(R.string.player_subtitle_tab_languages),
+                        focusRequester = compactLanguageTabFocusRequester
+                    ),
+                    CompactOverlayTab(
+                        id = "style",
+                        label = stringResource(R.string.player_subtitle_tab_style),
+                        focusRequester = compactStyleTabFocusRequester
+                    )
+                )
+                val tabDownFocusRequester = when (compactTabId) {
+                    "language" -> languageItemRequesters[lastFocusedLanguageKey]
+                        ?: languageItemRequesters[selectedLanguageKey]
+                    "tracks" -> optionTargetId
+                        ?.takeIf { id ->
+                            selectedLanguageKey != SubtitleOffLanguageKey &&
+                                subtitleOptions.any { it.id == id }
+                        }
+                        ?.let { optionItemRequesters[it] }
+                    "style" -> styleRequesters[styleTargetKey]
+                    else -> null
+                }
+                CompactOverlayTabBar(
+                    tabs = compactTabs,
+                    selectedTabId = compactTabId,
+                    onSelectTab = { compactTabId = it },
+                    downFocusRequester = tabDownFocusRequester
+                )
+
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    when (compactTabId) {
+                        "language" -> {
+                            SubtitleLanguageRail(
+                                items = languageItems,
+                                selectedLanguageKey = selectedLanguageKey,
+                                listState = languageListState,
+                                itemFocusRequesters = languageItemRequesters,
+                                focusTargetKey = pendingLanguageFocusKey,
+                                focusToken = languageFocusToken,
+                                onFocusRequestConsumed = { pendingLanguageFocusKey = null },
+                                onMoveRight = {
+                                    if (selectedLanguageKey != SubtitleOffLanguageKey && subtitleOptions.isNotEmpty()) {
+                                        compactTabId = "tracks"
+                                    } else {
+                                        runCatching { compactTracksTabFocusRequester.requestFocus() }
+                                    }
+                                },
+                                onLanguageSelected = { languageKey ->
+                                    selectedLanguageKey = languageKey
+                                    lastFocusedLanguageKey = languageKey
+                                    optionEntryLanguageKey = languageKey
+                                    activeRail = OverlayFocusRail.LANGUAGE
+                                    if (languageKey == SubtitleOffLanguageKey) {
+                                        selectedOptionId = null
+                                        revealStyleRail = false
+                                        onDisableSubtitles()
+                                    } else {
+                                        val nextOptions = buildSessionOptions(languageKey, selectedOptionId)
+                                        val nextSelectedId = selectedOptionId?.takeIf { id ->
+                                            nextOptions.any { it.id == id }
+                                        }
+                                        val nextTargetId = nextSelectedId
+                                            ?: optionFocusMemory[languageKey]?.takeIf { id ->
+                                                nextOptions.any { it.id == id }
+                                            }
+                                            ?: nextOptions.firstOrNull()?.id
+                                        if (nextTargetId != null) {
+                                            optionFocusMemory = optionFocusMemory + (languageKey to nextTargetId)
+                                        }
+                                        revealStyleRail = nextSelectedId != null
+                                        compactTabId = "tracks"
+                                        requestOptionFocus(
+                                            targetId = nextTargetId,
+                                            languageKey = languageKey,
+                                            reason = "compact_language_select"
+                                        )
+                                    }
+                                },
+                                onLanguageFocused = { key ->
+                                    lastFocusedLanguageKey = key
+                                    optionEntryLanguageKey = key
+                                    activeRail = OverlayFocusRail.LANGUAGE
+                                    activeStyleFocusKey = null
+                                },
+                                compactWidth = true
+                            )
+                        }
+
+                        "tracks" -> {
+                            SubtitleOptionsRail(
+                                selectedLanguageKey = selectedLanguageKey,
+                                options = subtitleOptions,
+                                hasAvailableLanguages = languageItems.size > 1,
+                                isLoadingAddons = sessionIsLoadingAddons,
+                                listState = optionListState,
+                                itemFocusRequesters = optionItemRequesters,
+                                focusTargetId = pendingOptionFocusId,
+                                focusLanguageKey = pendingOptionFocusLanguageKey,
+                                focusToken = optionFocusToken,
+                                onFocusRequestConsumed = {
+                                    pendingOptionFocusId = null
+                                    pendingOptionFocusLanguageKey = null
+                                },
+                                onOptionFocused = {
+                                    optionFocusMemory = optionFocusMemory + (selectedLanguageKey to it)
+                                    styleEntryOptionId = it
+                                    activeOptionFocusId = it
+                                    activeRail = OverlayFocusRail.OPTION
+                                    activeStyleFocusKey = null
+                                },
+                                onMoveLeft = { compactTabId = "language" },
+                                onMoveRight = { compactTabId = "style" },
+                                onInternalTrackSelected = { optionId, trackIndex ->
+                                    selectedOptionId = optionId
+                                    optionFocusMemory = optionFocusMemory + (selectedLanguageKey to optionId)
+                                    styleEntryOptionId = optionId
+                                    activeOptionFocusId = optionId
+                                    activeRail = OverlayFocusRail.OPTION
+                                    onInternalTrackSelected(trackIndex)
+                                    revealStyleRail = true
+                                },
+                                onAddonSubtitleSelected = { optionId, subtitle ->
+                                    selectedOptionId = optionId
+                                    optionFocusMemory = optionFocusMemory + (selectedLanguageKey to optionId)
+                                    styleEntryOptionId = optionId
+                                    activeOptionFocusId = optionId
+                                    activeRail = OverlayFocusRail.OPTION
+                                    onAddonSubtitleSelected(subtitle)
+                                    revealStyleRail = true
+                                },
+                                onOptionLongPressed = { optionId ->
+                                    activeOptionFocusId = optionId
+                                    activeRail = OverlayFocusRail.OPTION
+                                    if (optionId == selectedOptionId) {
+                                        selectedOptionId = null
+                                        revealStyleRail = false
+                                        onDisableSubtitles()
+                                    }
+                                },
+                                compactWidth = true
+                            )
+                        }
+
+                        "style" -> {
+                            SubtitleStyleRail(
+                                subtitleStyle = subtitleStyle,
+                                isEditingHdrStyle = isEditingHdrStyle,
+                                subtitleDelayMs = subtitleDelayMs,
+                                listState = styleListState,
+                                onMoveLeft = { compactTabId = "tracks" },
+                                focusRequesters = styleRequesters,
+                                onStyleFocused = {
+                                    activeRail = OverlayFocusRail.STYLE
+                                    activeStyleFocusKey = it
+                                    pendingStyleFocusKey = null
+                                    lastStyleFocusKey = it
+                                    persistedStyleFocusKey = it
+                                },
+                                onEvent = onEvent,
+                                isStyleDisabledByLibass = isStyleDisabledByLibass,
+                                supportsAssStyleCustomization = supportsAssStyleCustomization,
+                                compactWidth = true
+                            )
+                        }
+                    }
+                }
+
+                AutoSyncStatusIndicator(
+                    subtitleUrl = selectedAddonSubtitle?.url,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+        return
+    }
+
     PlayerOverlayScaffold(
         visible = visible,
         onDismiss = onDismiss,
@@ -664,7 +962,8 @@ private fun SubtitleLanguageRail(
     onFocusRequestConsumed: () -> Unit,
     onMoveRight: (() -> Unit)?,
     onLanguageSelected: (String) -> Unit,
-    onLanguageFocused: (String) -> Unit
+    onLanguageFocused: (String) -> Unit,
+    compactWidth: Boolean = false
 ) {
     LaunchedEffect(focusToken) {
         if (focusToken <= 0) return@LaunchedEffect
@@ -688,7 +987,10 @@ private fun SubtitleLanguageRail(
         onFocusRequestConsumed()
     }
 
-    RailColumn(width = 200.dp, title = stringResource(R.string.subtitle_tab_languages)) {
+    RailColumn(
+        width = if (compactWidth) null else 200.dp,
+        title = if (compactWidth) null else stringResource(R.string.subtitle_tab_languages)
+    ) {
         LazyColumn(
             state = listState,
             verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xs),
@@ -728,7 +1030,8 @@ private fun SubtitleOptionsRail(
     onMoveRight: () -> Unit,
     onInternalTrackSelected: (String, Int) -> Unit,
     onAddonSubtitleSelected: (String, Subtitle) -> Unit,
-    onOptionLongPressed: (String) -> Unit
+    onOptionLongPressed: (String) -> Unit,
+    compactWidth: Boolean = false
 ) {
     LaunchedEffect(focusToken) {
         if (focusToken <= 0) return@LaunchedEffect
@@ -770,7 +1073,10 @@ private fun SubtitleOptionsRail(
         onFocusRequestConsumed()
     }
 
-    RailColumn(width = 300.dp, title = stringResource(R.string.subtitle_dialog_title)) {
+    RailColumn(
+        width = if (compactWidth) null else 300.dp,
+        title = if (compactWidth) null else stringResource(R.string.subtitle_dialog_title)
+    ) {
         when {
             selectedLanguageKey == SubtitleOffLanguageKey && hasAvailableLanguages -> {
                 OverlayEmptyCard(text = stringResource(R.string.subtitle_none))
@@ -837,7 +1143,8 @@ private fun SubtitleStyleRail(
     onStyleFocused: (String) -> Unit,
     onEvent: (PlayerEvent) -> Unit,
     isStyleDisabledByLibass: Boolean = false,
-    supportsAssStyleCustomization: Boolean = false
+    supportsAssStyleCustomization: Boolean = false,
+    compactWidth: Boolean = false
 ) {
     val isRtl = isRtlLayout()
     val moveLeftKey = if (isRtl) android.view.KeyEvent.KEYCODE_DPAD_RIGHT else android.view.KeyEvent.KEYCODE_DPAD_LEFT
@@ -858,8 +1165,8 @@ private fun SubtitleStyleRail(
         Modifier
     }
     RailColumn(
-        width = 280.dp,
-        title = stringResource(R.string.subtitle_style_title)
+        width = if (compactWidth) null else 280.dp,
+        title = if (compactWidth) null else stringResource(R.string.subtitle_style_title)
     ) {
         LazyColumn(
             state = listState,
@@ -1163,20 +1470,22 @@ private fun SubtitleStyleRail(
 
 @Composable
 private fun RailColumn(
-    width: androidx.compose.ui.unit.Dp,
-    title: String,
+    width: androidx.compose.ui.unit.Dp?,
+    title: String?,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
     Column(
-        modifier = modifier.width(width),
+        modifier = if (width != null) modifier.width(width) else modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelLarge,
-            color = NuvioTheme.colors.TextTertiary
-        )
+        if (title != null) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                color = NuvioTheme.colors.TextTertiary
+            )
+        }
         content()
     }
 }

@@ -55,6 +55,7 @@ internal fun ChaptersSidePanel(
     focusRequester: FocusRequester,
     onChapterSelected: (Int) -> Unit,
     onClose: () -> Unit,
+    compactMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
@@ -73,13 +74,21 @@ internal fun ChaptersSidePanel(
     }
 
     Box(
-        modifier = modifier
-            .fillMaxHeight()
-            .width(520.dp)
-            .clip(RoundedCornerShape(topStart = NuvioTheme.spacing.lg, bottomStart = NuvioTheme.spacing.lg))
-            .background(NuvioTheme.colors.BackgroundElevated)
+        modifier = if (compactMode) {
+            modifier
+                .padding(CompactOverlayEdgePadding)
+                .fillMaxHeight()
+                .width(CompactSidePanelWidth)
+                .compactGlassPanel()
+        } else {
+            modifier
+                .fillMaxHeight()
+                .width(520.dp)
+                .clip(RoundedCornerShape(topStart = NuvioTheme.spacing.lg, bottomStart = NuvioTheme.spacing.lg))
+                .background(NuvioTheme.colors.BackgroundElevated)
+        }
     ) {
-        Column(modifier = Modifier.padding(NuvioTheme.spacing.xl)) {
+        Column(modifier = Modifier.padding(if (compactMode) 14.dp else NuvioTheme.spacing.xl)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
