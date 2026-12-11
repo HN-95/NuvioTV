@@ -488,7 +488,6 @@
     <string name="settings_layout">Elrendezés</string>
     <string name="settings_content_discovery">Tartalom és felfedezés</string>
     <string name="settings_content_discovery_subtitle">Kiegészítők, bővítmények, katalógusok és felfedezési források</string>
-    <string name="settings_content_discovery_addons_subtitle">Kiegészítők, katalógussorrend és gyűjtemények kezelése</string>
     <string name="settings_content_discovery_plugins_subtitle">Tárolók és streamszolgáltatók kezelése</string>
     <string name="settings_plugins">Bővítmények</string>
     <string name="settings_plugins_subtitle">Tárolók és szolgáltatók</string>
@@ -2010,6 +2009,8 @@
     <string name="player_error_title">Lejátszási hiba</string>
     <string name="player_go_back">Visszalépés</string>
     <string name="player_switch_to_mpv">Váltás az MPV-lejátszóra</string>
+    <string name="player_play_without_audio">Lejátszás hang nélkül</string>
+    <string name="player_audio_unavailable_hint">Ennek a streamnek a hangsávja nem fejthető vissza, mert hiányzik a DRM-kulcsa. A videót hang nélkül így is megnézheted.</string>
     <string name="player_report_issue">Probléma jelentése</string>
     <string name="player_report_issue_sending">Lejátszási jelentés küldése...</string>
     <string name="player_report_issue_sending_button">Küldés...</string>
