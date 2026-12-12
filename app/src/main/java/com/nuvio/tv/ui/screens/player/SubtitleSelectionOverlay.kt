@@ -92,8 +92,8 @@ import com.nuvio.tv.ui.screens.player.autosync.AutoSyncPreferences
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncStatusIndicator
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncedChip
 
-private const val SubtitleOffLanguageKey = "__off__"
-private const val SubtitleUnknownLanguageKey = "__unknown__"
+internal const val SubtitleOffLanguageKey = "__off__"
+internal const val SubtitleUnknownLanguageKey = "__unknown__"
 private const val SubtitleFocusTag = "SubtitleFocus"
 
 private const val RailFadeDurationMs = 120
@@ -2318,18 +2318,18 @@ private fun preferredVisibleStartIndex(targetIndex: Int): Int {
     return (targetIndex - 1).coerceAtLeast(0)
 }
 
-private data class SubtitleLanguageRailItem(
+internal data class SubtitleLanguageRailItem(
     val key: String,
     val label: String,
     val count: Int
 )
 
-private enum class SubtitleOptionKind {
+internal enum class SubtitleOptionKind {
     INTERNAL,
     ADDON
 }
 
-private data class SubtitleOptionRailItem(
+internal data class SubtitleOptionRailItem(
     val id: String,
     val kind: SubtitleOptionKind,
     val title: String,
@@ -2341,7 +2341,7 @@ private data class SubtitleOptionRailItem(
     val addonSubtitle: Subtitle? = null
 )
 
-private fun buildSubtitleLanguageRailItems(
+internal fun buildSubtitleLanguageRailItems(
     internalTracks: List<TrackInfo>,
     addonSubtitles: List<Subtitle>,
     preferredLanguage: String,
@@ -2422,7 +2422,7 @@ private fun preferredOverlayLanguageOrder(
     ).distinct()
 }
 
-private fun buildSubtitleOptionRailItems(
+internal fun buildSubtitleOptionRailItems(
     selectedLanguageKey: String,
     internalTracks: List<TrackInfo>,
     addonSubtitles: List<Subtitle>,
@@ -2490,7 +2490,7 @@ private fun buildSubtitleOptionRailItems(
     return internalItems + streamProvidedItems + addonFetchedItems
 }
 
-private fun selectedSubtitleLanguageKey(
+internal fun selectedSubtitleLanguageKey(
     internalTracks: List<TrackInfo>,
     selectedInternalIndex: Int,
     selectedAddonSubtitle: Subtitle?
@@ -2508,7 +2508,7 @@ private fun selectedSubtitleLanguageKey(
     return SubtitleOffLanguageKey
 }
 
-private fun selectedSubtitleOptionId(
+internal fun selectedSubtitleOptionId(
     internalTracks: List<TrackInfo>,
     selectedInternalIndex: Int,
     selectedAddonSubtitle: Subtitle?

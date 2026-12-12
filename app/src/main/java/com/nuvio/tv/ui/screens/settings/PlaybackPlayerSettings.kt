@@ -8,6 +8,7 @@ import com.nuvio.tv.data.local.AutoSkipSegmentType
 import com.nuvio.tv.data.local.InternalPlayerEngine
 import com.nuvio.tv.data.local.PlayerPreference
 import com.nuvio.tv.data.local.PlayerSettings
+import com.nuvio.tv.data.local.PlayerUiStyle
 
 @Composable
 internal fun PlaybackPlayerSection(
@@ -159,16 +160,17 @@ private fun AutoSkipToggle(
 @Composable
 internal fun PlaybackPlayerInterfaceSection(
     settings: PlayerSettings,
-    onUpdate: PlaybackSettingsUpdate
+    onUpdate: PlaybackSettingsUpdate,
+    onOpenDialog: (PlaybackDialog) -> Unit
 ) {
     val internalPlayer = settings.playerPreference != PlayerPreference.EXTERNAL
 
-    SettingsToggleRow(
-        title = stringResource(R.string.playback_compact_player_overlays),
-        subtitle = stringResource(R.string.playback_compact_player_overlays_sub),
-        checked = settings.compactPlayerOverlaysEnabled,
-        onToggle = { onUpdate { setCompactPlayerOverlaysEnabled(!settings.compactPlayerOverlaysEnabled) } },
-        enabled = internalPlayer
+    SettingsActionRow(
+        title = stringResource(R.string.playback_player_ui_style),
+        subtitle = stringResource(R.string.playback_player_ui_style_sub),
+        value = playerUiStyleLabel(settings.playerUiStyle),
+        enabled = internalPlayer,
+        onClick = { onOpenDialog(PlaybackDialog.PLAYER_UI_STYLE) }
     )
     SettingsToggleRow(
         title = stringResource(R.string.playback_loading_overlay),
@@ -290,5 +292,47 @@ internal fun InternalPlayerEngineDialog(
         onDismiss = onDismiss,
         width = 420.dp,
         maxHeight = 320.dp
+    )
+}
+
+@Composable
+private fun playerUiStyleLabel(style: PlayerUiStyle): String = when (style) {
+    PlayerUiStyle.OFFICIAL -> stringResource(R.string.playback_player_ui_style_official)
+    PlayerUiStyle.COMPACT -> stringResource(R.string.playback_player_ui_style_compact)
+    PlayerUiStyle.MINIMALIST -> stringResource(R.string.playback_player_ui_style_minimalist)
+}
+
+@Composable
+internal fun PlayerUiStyleDialog(
+    currentStyle: PlayerUiStyle,
+    onStyleSelected: (PlayerUiStyle) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val options = listOf(
+        SettingsPickerOption(
+            PlayerUiStyle.OFFICIAL,
+            stringResource(R.string.playback_player_ui_style_official),
+            stringResource(R.string.playback_player_ui_style_official_desc)
+        ),
+        SettingsPickerOption(
+            PlayerUiStyle.COMPACT,
+            stringResource(R.string.playback_player_ui_style_compact),
+            stringResource(R.string.playback_player_ui_style_compact_desc)
+        ),
+        SettingsPickerOption(
+            PlayerUiStyle.MINIMALIST,
+            stringResource(R.string.playback_player_ui_style_minimalist),
+            stringResource(R.string.playback_player_ui_style_minimalist_desc)
+        )
+    )
+
+    SettingsSingleChoiceDialog(
+        title = stringResource(R.string.playback_player_ui_style),
+        options = options,
+        selectedValue = currentStyle,
+        onOptionSelected = onStyleSelected,
+        onDismiss = onDismiss,
+        width = 460.dp,
+        maxHeight = 360.dp
     )
 }

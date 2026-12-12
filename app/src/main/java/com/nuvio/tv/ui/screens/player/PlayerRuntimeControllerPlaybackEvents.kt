@@ -1556,6 +1556,7 @@ fun PlayerRuntimeController.scheduleHideControls() {
     hideControlsJob = scope.launch {
         delay(3000)
         if (_uiState.value.isPlaying && !_uiState.value.showAudioOverlay &&
+            !_uiState.value.showAudioDelayOverlay &&
             !_uiState.value.showSubtitleOverlay && !_uiState.value.showSubtitleStylePanel &&
             !_uiState.value.showSpeedDialog && !_uiState.value.showMoreDialog &&
             !_uiState.value.showDiscTitlesDialog &&
@@ -1570,13 +1571,67 @@ fun PlayerRuntimeController.scheduleHideControls() {
     }
 }
 
+internal fun PlayerRuntimeController.showAudioDelayOverlay() {
+    hideControlsJob?.cancel()
+    hideSubtitleDelayOverlayJob?.cancel()
+    hideSubtitleDelayOverlayJob = null
+    _uiState.update {
+        it.copy(
+            showControls = false,
+            showAudioDelayOverlay = true,
+            showAudioOverlay = false,
+            showSubtitleOverlay = false,
+            showSubtitleStylePanel = false,
+            showSubtitleDelayOverlay = false,
+            showSubtitleTimingDialog = false,
+            showSpeedDialog = false,
+            showMoreDialog = false,
+            showDiscTitlesDialog = false
+        )
+    }
+    scheduleHideAudioDelayOverlay()
+}
+
+internal fun PlayerRuntimeController.hideAudioDelayOverlay() {
+    hideAudioDelayOverlayJob?.cancel()
+    hideAudioDelayOverlayJob = null
+    _uiState.update { it.copy(showAudioDelayOverlay = false) }
+}
+
+internal fun PlayerRuntimeController.adjustAudioDelay(deltaMs: Int) {
+    val targetMs = (_uiState.value.audioDelayMs + deltaMs)
+        .coerceIn(AUDIO_DELAY_MIN_MS, AUDIO_DELAY_MAX_MS)
+    applyAudioDelay(targetMs)
+    if (_uiState.value.showAudioDelayOverlay) {
+        scheduleHideAudioDelayOverlay()
+    }
+}
+
+internal fun PlayerRuntimeController.resetAudioDelay() {
+    applyAudioDelay(0)
+    if (_uiState.value.showAudioDelayOverlay) {
+        scheduleHideAudioDelayOverlay()
+    }
+}
+
+internal fun PlayerRuntimeController.scheduleHideAudioDelayOverlay() {
+    hideAudioDelayOverlayJob?.cancel()
+    hideAudioDelayOverlayJob = scope.launch {
+        delay(SUBTITLE_DELAY_OVERLAY_TIMEOUT_MS)
+        _uiState.update { it.copy(showAudioDelayOverlay = false) }
+    }
+}
+
 internal fun PlayerRuntimeController.showSubtitleDelayOverlay() {
     hideControlsJob?.cancel()
+    hideAudioDelayOverlayJob?.cancel()
+    hideAudioDelayOverlayJob = null
     _uiState.update {
         it.copy(
             showControls = false,
             showSubtitleDelayOverlay = true,
             showAudioOverlay = false,
+            showAudioDelayOverlay = false,
             showSubtitleOverlay = false,
             showSubtitleStylePanel = false,
             showSubtitleTimingDialog = false,
@@ -1672,7 +1727,8 @@ internal fun PlayerRuntimeController.schedulePauseOverlay() {
         val s = _uiState.value
         val anyPanelOpen = s.showSubtitleOverlay || s.showSubtitleStylePanel ||
             s.showSpeedDialog || s.showMoreDialog || s.showDiscTitlesDialog || s.showEpisodesPanel ||
-            s.showSourcesPanel || s.showChaptersPanel || s.showAudioOverlay || s.showStreamInfoOverlay ||
+            s.showSourcesPanel || s.showChaptersPanel || s.showAudioOverlay || s.showAudioDelayOverlay ||
+            s.showStreamInfoOverlay ||
             s.showSubtitleTimingDialog || s.showSubtitleDelayOverlay || s.showPartyPanel
         if (!s.isPlaying && s.pauseOverlayEnabled && s.error == null && !anyPanelOpen) {
             _uiState.update { it.copy(showPauseOverlay = true, showControls = false) }
@@ -2010,6 +2066,9 @@ fun PlayerRuntimeController.onEvent(
             if (_uiState.value.showSubtitleDelayOverlay) {
                 hideSubtitleDelayOverlay()
             }
+            if (_uiState.value.showAudioDelayOverlay) {
+                hideAudioDelayOverlay()
+            }
             val shouldShowControls = !_uiState.value.showControls
             _uiState.update {
                 it.copy(
@@ -2023,9 +2082,12 @@ fun PlayerRuntimeController.onEvent(
             }
         }
         PlayerEvent.OnShowAudioOverlay -> {
+            hideAudioDelayOverlayJob?.cancel()
+            hideAudioDelayOverlayJob = null
             _uiState.update {
                 it.copy(
                     showAudioOverlay = true,
+                    showAudioDelayOverlay = false,
                     showSubtitleOverlay = false,
                     showSubtitleStylePanel = false,
                     showMoreDialog = false,
@@ -2035,16 +2097,31 @@ fun PlayerRuntimeController.onEvent(
                 )
             }
         }
+        PlayerEvent.OnShowAudioDelayOverlay -> {
+            showAudioDelayOverlay()
+        }
+        PlayerEvent.OnHideAudioDelayOverlay -> {
+            hideAudioDelayOverlay()
+        }
+        is PlayerEvent.OnAdjustAudioDelay -> {
+            adjustAudioDelay(event.deltaMs)
+        }
+        PlayerEvent.OnResetAudioDelay -> {
+            resetAudioDelay()
+        }
         PlayerEvent.OnToggleSubtitles -> toggleSubtitlesFromControls()
         PlayerEvent.OnOpenSubtitleSyncPanel -> openSubtitleSyncPanel()
         PlayerEvent.OnDismissSubtitleSyncPanel -> _uiState.update { it.copy(subtitleSyncPanel = null) }
         is PlayerEvent.OnApplySubtitleSyncAction -> applySubtitleSyncAction(event.action)
         PlayerEvent.OnShowSubtitleOverlay -> {
+            hideAudioDelayOverlayJob?.cancel()
+            hideAudioDelayOverlayJob = null
             _uiState.update {
                 it.copy(
                     subtitleSyncPanel = null,
                     showSubtitleOverlay = true,
                     showAudioOverlay = false,
+                    showAudioDelayOverlay = false,
                     showSubtitleStylePanel = false,
                     showMoreDialog = false,
                     showSubtitleTimingDialog = false,
@@ -2054,10 +2131,13 @@ fun PlayerRuntimeController.onEvent(
             }
         }
         PlayerEvent.OnOpenSubtitleStylePanel -> {
+            hideAudioDelayOverlayJob?.cancel()
+            hideAudioDelayOverlayJob = null
             _uiState.update {
                 it.copy(
                     showSubtitleOverlay = false,
                     showSubtitleStylePanel = true,
+                    showAudioDelayOverlay = false,
                     showMoreDialog = false,
                     showSubtitleTimingDialog = false,
                     showSubtitleDelayOverlay = false,
@@ -2116,6 +2196,7 @@ fun PlayerRuntimeController.onEvent(
                 it.copy(
                     showSpeedDialog = true,
                     showAudioOverlay = false,
+                    showAudioDelayOverlay = false,
                     showSubtitleOverlay = false,
                     showSubtitleStylePanel = false,
                     showMoreDialog = false,
@@ -2130,6 +2211,7 @@ fun PlayerRuntimeController.onEvent(
                 it.copy(
                     showMoreDialog = true,
                     showAudioOverlay = false,
+                    showAudioDelayOverlay = false,
                     showSubtitleOverlay = false,
                     showSubtitleStylePanel = false,
                     showSubtitleTimingDialog = false,
@@ -2199,9 +2281,12 @@ fun PlayerRuntimeController.onEvent(
             switchToSourceStream(event.stream)
         }
         PlayerEvent.OnDismissTransientOverlay -> {
+            hideAudioDelayOverlayJob?.cancel()
+            hideAudioDelayOverlayJob = null
             _uiState.update {
                 it.copy(
                     showAudioOverlay = false,
+                    showAudioDelayOverlay = false,
                     showSubtitleOverlay = false,
                     subtitleSyncPanel = null,
                     showSubtitleStylePanel = false,
@@ -2218,6 +2303,7 @@ fun PlayerRuntimeController.onEvent(
             _uiState.update {
                 it.copy(
                     showDiscTitlesDialog = true,
+                    showAudioDelayOverlay = false,
                     showMoreDialog = false,
                     showControls = true
                 )
@@ -2237,6 +2323,8 @@ fun PlayerRuntimeController.onEvent(
             lastPlaybackIssueError = null
             clearPendingEngineSwitchTrackPreference()
             resetPostPlayOverlayState(clearEpisode = false)
+            hideAudioDelayOverlayJob?.cancel()
+            hideAudioDelayOverlayJob = null
             _uiState.update { state ->
                 state.copy(
                     error = null,
@@ -2246,6 +2334,7 @@ fun PlayerRuntimeController.onEvent(
                     loadingIssueReportVisible = false,
                     loadingIssueElapsedMs = 0L,
                     showLoadingOverlay = state.loadingOverlayEnabled,
+                    showAudioDelayOverlay = false,
                     showSubtitleTimingDialog = false,
                     showSubtitleDelayOverlay = false
                 )

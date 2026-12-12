@@ -334,6 +334,12 @@ enum class DisplayModeOverlayStyle {
     NOTCH_POPUP
 }
 
+enum class PlayerUiStyle {
+    OFFICIAL,
+    COMPACT,
+    MINIMALIST
+}
+
 /**
  * Data class representing player settings
  */
@@ -369,6 +375,7 @@ data class PlayerSettings(
     val playbackIssueReportsEnabled: Boolean = false,
     val pauseOverlayEnabled: Boolean = true,
     val osdClockEnabled: Boolean = true,
+    val playerUiStyle: PlayerUiStyle = PlayerUiStyle.OFFICIAL,
     val compactPlayerOverlaysEnabled: Boolean = false,
     val playbackPerformanceOptimizationsEnabled: Boolean = false,
     val skipIntroEnabled: Boolean = true,
@@ -730,6 +737,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val playbackIssueReportsEnabledKey = booleanPreferencesKey("playback_issue_reports_enabled")
     private val pauseOverlayEnabledKey = booleanPreferencesKey("pause_overlay_enabled")
     private val osdClockEnabledKey = booleanPreferencesKey("osd_clock_enabled")
+    private val playerUiStyleKey = stringPreferencesKey("player_ui_style")
     private val compactPlayerOverlaysEnabledKey = booleanPreferencesKey("compact_player_overlays_enabled")
     private val playbackPerformanceOptimizationsEnabledKey = booleanPreferencesKey("playback_performance_optimizations_enabled")
     private val skipIntroEnabledKey = booleanPreferencesKey("skip_intro_enabled")
@@ -1154,7 +1162,20 @@ class PlayerSettingsDataStore @Inject constructor(
                 playbackIssueReportsEnabled = prefs[playbackIssueReportsEnabledKey] ?: false,
                 pauseOverlayEnabled = prefs[pauseOverlayEnabledKey] ?: true,
                 osdClockEnabled = prefs[osdClockEnabledKey] ?: true,
-                compactPlayerOverlaysEnabled = prefs[compactPlayerOverlaysEnabledKey] ?: false,
+                playerUiStyle = prefs[playerUiStyleKey]?.let {
+                    runCatching { PlayerUiStyle.valueOf(it) }.getOrNull()
+                } ?: if (prefs[compactPlayerOverlaysEnabledKey] == true) {
+                    PlayerUiStyle.COMPACT
+                } else {
+                    PlayerUiStyle.OFFICIAL
+                },
+                compactPlayerOverlaysEnabled = (prefs[playerUiStyleKey]?.let {
+                    runCatching { PlayerUiStyle.valueOf(it) }.getOrNull()
+                } ?: if (prefs[compactPlayerOverlaysEnabledKey] == true) {
+                    PlayerUiStyle.COMPACT
+                } else {
+                    PlayerUiStyle.OFFICIAL
+                }) != PlayerUiStyle.OFFICIAL,
                 playbackPerformanceOptimizationsEnabled = prefs[playbackPerformanceOptimizationsEnabledKey] ?: false,
                 skipIntroEnabled = prefs[skipIntroEnabledKey] ?: true,
                 parentalGuideEnabled = prefs[parentalGuideEnabledKey] ?: true,
@@ -1523,10 +1544,15 @@ class PlayerSettingsDataStore @Inject constructor(
         }
     }
 
-    suspend fun setCompactPlayerOverlaysEnabled(enabled: Boolean) {
+    suspend fun setPlayerUiStyle(style: PlayerUiStyle) {
         store().edit { prefs ->
-            prefs[compactPlayerOverlaysEnabledKey] = enabled
+            prefs[playerUiStyleKey] = style.name
+            prefs[compactPlayerOverlaysEnabledKey] = style != PlayerUiStyle.OFFICIAL
         }
+    }
+
+    suspend fun setCompactPlayerOverlaysEnabled(enabled: Boolean) {
+        setPlayerUiStyle(if (enabled) PlayerUiStyle.COMPACT else PlayerUiStyle.OFFICIAL)
     }
 
     suspend fun setPlaybackPerformanceOptimizationsEnabled(enabled: Boolean) {

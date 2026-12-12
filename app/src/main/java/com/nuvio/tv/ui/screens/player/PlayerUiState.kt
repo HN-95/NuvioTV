@@ -12,6 +12,7 @@ import com.nuvio.tv.data.local.InternalPlayerEngine
 import com.nuvio.tv.data.local.LibassRenderType
 import com.nuvio.tv.data.local.LibassRenderMode
 import com.nuvio.tv.data.local.NightMode
+import com.nuvio.tv.data.local.PlayerUiStyle
 import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.data.local.SubtitleStyleSettings
 import com.nuvio.tv.data.repository.SkipInterval
@@ -98,6 +99,7 @@ data class PlayerUiState(
     val loadingIssueElapsedMs: Long = 0L,
     val pauseOverlayEnabled: Boolean = true,
     val osdClockEnabled: Boolean = true,
+    val playerUiStyle: PlayerUiStyle = PlayerUiStyle.OFFICIAL,
     val compactPlayerOverlaysEnabled: Boolean = false,
     val playbackPerformanceOptimizationsEnabled: Boolean = false,
     val transparentLetterbox: Boolean = false,
@@ -127,6 +129,7 @@ data class PlayerUiState(
     val nightMode: NightMode = NightMode.OFF,
     val isNightModeAvailable: Boolean = false,
     val showAudioOverlay: Boolean = false,
+    val showAudioDelayOverlay: Boolean = false,
     val showSubtitleOverlay: Boolean = false,
     val showSubtitleStylePanel: Boolean = false,
     val subtitleSyncPanel: SubtitleSyncPanelState? = null,
@@ -396,6 +399,10 @@ sealed class PlayerEvent {
     data class OnSetPlaybackSpeed(val speed: Float) : PlayerEvent()
     data object OnToggleControls : PlayerEvent()
     data object OnShowAudioOverlay : PlayerEvent()
+    data object OnShowAudioDelayOverlay : PlayerEvent()
+    data object OnHideAudioDelayOverlay : PlayerEvent()
+    data class OnAdjustAudioDelay(val deltaMs: Int) : PlayerEvent()
+    data object OnResetAudioDelay : PlayerEvent()
     data object OnShowSubtitleOverlay : PlayerEvent()
     data object OnOpenSubtitleStylePanel : PlayerEvent()
     data object OnDismissSubtitleStylePanel : PlayerEvent()

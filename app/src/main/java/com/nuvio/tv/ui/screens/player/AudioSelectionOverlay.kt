@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Remove
@@ -83,7 +84,7 @@ internal fun AudioSelectionOverlay(
     isNightModeAvailable: Boolean,
     persistAmplification: Boolean,
     onTrackSelected: (Int) -> Unit,
-    onAudioDelayChange: (Int) -> Unit,
+    onOpenAudioSyncBar: () -> Unit = {},
     onAmplificationChange: (Int) -> Unit,
     onCenterMixLevelChange: (Int) -> Unit,
     onNightModeChange: (NightMode) -> Unit,
@@ -96,8 +97,7 @@ internal fun AudioSelectionOverlay(
     val tracksFocusRequester = remember { FocusRequester() }
     val tracksTabFocusRequester = remember { FocusRequester() }
     val tuningTabFocusRequester = remember { FocusRequester() }
-    val delayMinusFocusRequester = remember { FocusRequester() }
-    val delayPlusFocusRequester = remember { FocusRequester() }
+    val delayFocusRequester = remember { FocusRequester() }
     val ampMinusFocusRequester = remember { FocusRequester() }
     val ampPlusFocusRequester = remember { FocusRequester() }
     val centerMinusFocusRequester = remember { FocusRequester() }
@@ -106,8 +106,6 @@ internal fun AudioSelectionOverlay(
     val persistFocusRequester = remember { FocusRequester() }
     val listState = rememberLazyListState()
     val currentDelayMs = audioDelayMs.coerceIn(AUDIO_DELAY_MIN_MS, AUDIO_DELAY_MAX_MS)
-    val canDecreaseDelay = currentDelayMs > AUDIO_DELAY_MIN_MS
-    val canIncreaseDelay = currentDelayMs < AUDIO_DELAY_MAX_MS
     val currentDb = audioAmplificationDb.coerceIn(AUDIO_AMPLIFICATION_MIN_DB, AUDIO_AMPLIFICATION_MAX_DB)
     val canDecreaseAmp = isAmplificationAvailable && currentDb > AUDIO_AMPLIFICATION_MIN_DB
     val canIncreaseAmp = isAmplificationAvailable && currentDb < AUDIO_AMPLIFICATION_MAX_DB
@@ -122,15 +120,7 @@ internal fun AudioSelectionOverlay(
     var compactTabId by remember(visible, compactMode) {
         mutableStateOf(if (tracks.isNotEmpty()) "tracks" else "tuning")
     }
-    val initialControlsFocusRequester = when {
-        canDecreaseDelay -> delayMinusFocusRequester
-        canIncreaseDelay -> delayPlusFocusRequester
-        canDecreaseAmp -> ampMinusFocusRequester
-        canIncreaseAmp -> ampPlusFocusRequester
-        canDecreaseCenterMix -> centerMinusFocusRequester
-        canIncreaseCenterMix -> centerPlusFocusRequester
-        else -> persistFocusRequester
-    }
+    val initialControlsFocusRequester = delayFocusRequester
 
     LaunchedEffect(visible, tracks, selectedIndex, compactMode) {
         if (!visible) return@LaunchedEffect
@@ -162,8 +152,6 @@ internal fun AudioSelectionOverlay(
         if (!visible) return@LaunchedEffect
         val target = pendingControlFocusTarget ?: return@LaunchedEffect
         val targetCanFocus = when (target) {
-            AudioControlFocusTarget.DelayMinus -> canDecreaseDelay
-            AudioControlFocusTarget.DelayPlus -> canIncreaseDelay
             AudioControlFocusTarget.AmpMinus -> canDecreaseAmp
             AudioControlFocusTarget.AmpPlus -> canIncreaseAmp
             AudioControlFocusTarget.CenterMinus -> canDecreaseCenterMix
@@ -172,8 +160,6 @@ internal fun AudioSelectionOverlay(
         }
         if (!targetCanFocus) return@LaunchedEffect
         val controlFocusRequester = when (target) {
-            AudioControlFocusTarget.DelayMinus -> delayMinusFocusRequester
-            AudioControlFocusTarget.DelayPlus -> delayPlusFocusRequester
             AudioControlFocusTarget.AmpMinus -> ampMinusFocusRequester
             AudioControlFocusTarget.AmpPlus -> ampPlusFocusRequester
             AudioControlFocusTarget.CenterMinus -> centerMinusFocusRequester
@@ -271,8 +257,7 @@ internal fun AudioSelectionOverlay(
                         nightMode = nightMode,
                         isNightModeAvailable = isNightModeAvailable,
                         persistAmplification = persistAmplification,
-                        delayMinusFocusRequester = delayMinusFocusRequester,
-                        delayPlusFocusRequester = delayPlusFocusRequester,
+                        delayFocusRequester = delayFocusRequester,
                         ampMinusFocusRequester = ampMinusFocusRequester,
                         ampPlusFocusRequester = ampPlusFocusRequester,
                         centerMinusFocusRequester = centerMinusFocusRequester,
@@ -281,7 +266,7 @@ internal fun AudioSelectionOverlay(
                         persistFocusRequester = persistFocusRequester,
                         leftFocusRequester = tracksTabFocusRequester,
                         topFocusRequester = tuningTabFocusRequester,
-                        onAudioDelayChange = onAudioDelayChange,
+                        onOpenAudioSyncBar = onOpenAudioSyncBar,
                         onAmplificationChange = { nextDb, focusTarget ->
                             pendingControlFocusTarget = focusTarget
                             onAmplificationChange(nextDb)
@@ -344,8 +329,7 @@ internal fun AudioSelectionOverlay(
                         nightMode = nightMode,
                         isNightModeAvailable = isNightModeAvailable,
                         persistAmplification = persistAmplification,
-                        delayMinusFocusRequester = delayMinusFocusRequester,
-                        delayPlusFocusRequester = delayPlusFocusRequester,
+                        delayFocusRequester = delayFocusRequester,
                         ampMinusFocusRequester = ampMinusFocusRequester,
                         ampPlusFocusRequester = ampPlusFocusRequester,
                         centerMinusFocusRequester = centerMinusFocusRequester,
@@ -353,7 +337,7 @@ internal fun AudioSelectionOverlay(
                         nightModeFocusRequester = nightModeFocusRequester,
                         persistFocusRequester = persistFocusRequester,
                         leftFocusRequester = tracksFocusRequester,
-                        onAudioDelayChange = onAudioDelayChange,
+                        onOpenAudioSyncBar = onOpenAudioSyncBar,
                         onAmplificationChange = { nextDb, focusTarget ->
                             pendingControlFocusTarget = focusTarget
                             onAmplificationChange(nextDb)
@@ -526,8 +510,7 @@ private fun AudioControlsContent(
     nightMode: NightMode,
     isNightModeAvailable: Boolean,
     persistAmplification: Boolean,
-    delayMinusFocusRequester: FocusRequester,
-    delayPlusFocusRequester: FocusRequester,
+    delayFocusRequester: FocusRequester,
     ampMinusFocusRequester: FocusRequester,
     ampPlusFocusRequester: FocusRequester,
     centerMinusFocusRequester: FocusRequester,
@@ -536,15 +519,13 @@ private fun AudioControlsContent(
     persistFocusRequester: FocusRequester,
     leftFocusRequester: FocusRequester,
     topFocusRequester: FocusRequester? = null,
-    onAudioDelayChange: (Int) -> Unit,
+    onOpenAudioSyncBar: () -> Unit,
     onAmplificationChange: (Int, AudioControlFocusTarget) -> Unit,
     onCenterMixLevelChange: (Int) -> Unit,
     onNightModeChange: (NightMode) -> Unit,
     onPersistAmplificationChange: (Boolean) -> Unit
 ) {
     val currentDelayMs = audioDelayMs.coerceIn(AUDIO_DELAY_MIN_MS, AUDIO_DELAY_MAX_MS)
-    val canDecreaseDelay = currentDelayMs > AUDIO_DELAY_MIN_MS
-    val canIncreaseDelay = currentDelayMs < AUDIO_DELAY_MAX_MS
     val currentDb = audioAmplificationDb.coerceIn(AUDIO_AMPLIFICATION_MIN_DB, AUDIO_AMPLIFICATION_MAX_DB)
     val canDecreaseAmp = isAmplificationAvailable && currentDb > AUDIO_AMPLIFICATION_MIN_DB
     val canIncreaseAmp = isAmplificationAvailable && currentDb < AUDIO_AMPLIFICATION_MAX_DB
@@ -557,11 +538,7 @@ private fun AudioControlsContent(
     } else {
         persistFocusRequester
     }
-    val firstDelayFocusRequester = if (canDecreaseDelay) {
-        delayMinusFocusRequester
-    } else {
-        delayPlusFocusRequester
-    }
+    val firstDelayFocusRequester = delayFocusRequester
     val firstAmpFocusRequester = when {
         canDecreaseAmp -> ampMinusFocusRequester
         canIncreaseAmp -> ampPlusFocusRequester
@@ -579,13 +556,7 @@ private fun AudioControlsContent(
         canIncreaseCenterMix -> centerPlusFocusRequester
         canDecreaseAmp -> ampMinusFocusRequester
         canIncreaseAmp -> ampPlusFocusRequester
-        canDecreaseDelay -> delayMinusFocusRequester
-        else -> delayPlusFocusRequester
-    }
-    val delayPlusLeftFocusRequester = if (canDecreaseDelay) {
-        delayMinusFocusRequester
-    } else {
-        leftFocusRequester
+        else -> delayFocusRequester
     }
     val ampPlusLeftFocusRequester = if (canDecreaseAmp) {
         ampMinusFocusRequester
@@ -632,51 +603,64 @@ private fun AudioControlsContent(
             .padding(top = NuvioTheme.spacing.xs, bottom = NuvioTheme.spacing.sm),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        AdjustmentSection(
-            title = stringResource(R.string.audio_delay_label),
-            valueText = formatAudioDelay(currentDelayMs),
-            helperText = stringResource(
-                R.string.audio_delay_range,
-                AUDIO_DELAY_MIN_MS / 1000f,
-                AUDIO_DELAY_MAX_MS / 1000f
+        Card(
+            onClick = onOpenAudioSyncBar,
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(delayFocusRequester)
+                .focusProperties {
+                    start = leftFocusRequester
+                    topFocusRequester?.let { up = it }
+                    down = firstAmpFocusRequester
+                },
+            colors = CardDefaults.colors(
+                containerColor = if (currentDelayMs != 0) Color.White.copy(alpha = 0.10f) else Color.Transparent,
+                focusedContainerColor = Color.White.copy(alpha = 0.14f)
             ),
-            canDecrease = canDecreaseDelay,
-            canIncrease = canIncreaseDelay,
-            minusFocusRequester = delayMinusFocusRequester,
-            plusFocusRequester = delayPlusFocusRequester,
-            minusLeftFocusRequester = leftFocusRequester,
-            plusLeftFocusRequester = delayPlusLeftFocusRequester,
-            upFocusRequester = topFocusRequester,
-            downFocusRequester = firstAmpFocusRequester,
-            onDecrease = {
-                val nextDelayMs = currentDelayMs - AUDIO_DELAY_STEP_MS
-                onAudioDelayChange(nextDelayMs)
-                if (nextDelayMs <= AUDIO_DELAY_MIN_MS && canIncreaseDelay) {
-                    runCatching { delayPlusFocusRequester.requestFocus() }
-                }
-            },
-            onIncrease = {
-                val nextDelayMs = currentDelayMs + AUDIO_DELAY_STEP_MS
-                onAudioDelayChange(nextDelayMs)
-                if (nextDelayMs >= AUDIO_DELAY_MAX_MS && canDecreaseDelay) {
-                    runCatching { delayMinusFocusRequester.requestFocus() }
-                }
-            },
-            onDecreaseHold = { stepMs ->
-                val nextDelayMs = currentDelayMs - stepMs
-                onAudioDelayChange(nextDelayMs)
-                if (nextDelayMs <= AUDIO_DELAY_MIN_MS && canIncreaseDelay) {
-                    runCatching { delayPlusFocusRequester.requestFocus() }
-                }
-            },
-            onIncreaseHold = { stepMs ->
-                val nextDelayMs = currentDelayMs + stepMs
-                onAudioDelayChange(nextDelayMs)
-                if (nextDelayMs >= AUDIO_DELAY_MAX_MS && canDecreaseDelay) {
-                    runCatching { delayMinusFocusRequester.requestFocus() }
+            shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
+            border = CardDefaults.border(
+                border = Border(
+                    border = BorderStroke(NuvioTheme.spacing.xxs, Color.White.copy(alpha = 0.18f)),
+                    shape = RoundedCornerShape(NuvioTheme.radii.md)
+                ),
+                focusedBorder = Border(
+                    border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
+                    shape = RoundedCornerShape(NuvioTheme.radii.md)
+                )
+            ),
+            scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.player_minimalist_audio_sync),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = formatMinimalistDelaySeconds(currentDelayMs),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.72f)
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.65f)
+                    )
                 }
             }
-        )
+        }
 
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -1011,8 +995,6 @@ private fun nightModeLevelLabel(mode: NightMode): String = when (mode) {
 }
 
 private enum class AudioControlFocusTarget {
-    DelayMinus,
-    DelayPlus,
     AmpMinus,
     AmpPlus,
     CenterMinus,
