@@ -53,6 +53,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -264,6 +267,20 @@ internal fun SearchAddonFilterDrawer(
                     .fillMaxHeight()
                     .searchGlassSurface()
                     .padding(horizontal = 18.dp, vertical = 18.dp)
+                    .focusProperties {
+                        onExit = { cancelFocusChange() }
+                    }
+                    .onKeyEvent { keyEvent ->
+                        // Consume directional keys that weren't handled by child focus moves
+                        // so DPAD_LEFT/UP/DOWN never bubble to MainActivity's sidebar or pill.
+                        when (keyEvent.key) {
+                            Key.DirectionLeft,
+                            Key.DirectionRight,
+                            Key.DirectionUp,
+                            Key.DirectionDown -> true
+                            else -> false
+                        }
+                    }
                     .focusGroup()
                     .dpadRepeatThrottle()
             ) {
@@ -376,7 +393,11 @@ internal fun SearchAddonFilterDrawer(
                                 startBlock = true,
                                 endBlock = false,
                                 isRtl = isRtl,
-                                onClick = onEnableAll
+                                onClick = {
+                                    // Keep focus trapped inside the drawer before this button disappears.
+                                    runCatching { doneFocusRequester.requestFocus() }
+                                    onEnableAll()
+                                }
                             )
                         }
                         DrawerFooterButton(
@@ -470,6 +491,7 @@ private fun SearchAddonCard(
                     } else {
                         if (addon.supportsSeries) seriesFocusRequester else FocusRequester.Cancel
                     },
+                    upTarget = if (isFirstItem) FocusRequester.Cancel else FocusRequester.Default,
                     onClick = { onToggle(SearchAddonContentType.MOVIES) },
                     modifier = Modifier.weight(1f)
                 )
@@ -496,6 +518,7 @@ private fun SearchAddonCard(
                     } else {
                         FocusRequester.Cancel
                     },
+                    upTarget = if (isFirstItem) FocusRequester.Cancel else FocusRequester.Default,
                     onClick = { onToggle(SearchAddonContentType.SERIES) },
                     modifier = Modifier.weight(1f)
                 )
@@ -512,6 +535,7 @@ private fun AddonContentTypeToggle(
     focusRequester: FocusRequester,
     leftTarget: FocusRequester,
     rightTarget: FocusRequester,
+    upTarget: FocusRequester = FocusRequester.Default,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -537,6 +561,7 @@ private fun AddonContentTypeToggle(
             .focusProperties {
                 left = leftTarget
                 right = rightTarget
+                up = upTarget
             }
             .onFocusChanged { isFocused = it.isFocused }
             .border(width = borderWidth, color = borderColor, shape = shape)

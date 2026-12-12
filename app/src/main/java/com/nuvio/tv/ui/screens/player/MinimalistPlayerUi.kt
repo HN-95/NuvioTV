@@ -8,9 +8,11 @@ package com.nuvio.tv.ui.screens.player
 import android.text.format.DateFormat
 import android.view.KeyEvent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -26,6 +28,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -41,6 +44,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -94,6 +98,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -108,7 +113,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
@@ -123,16 +130,20 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -2392,11 +2403,13 @@ private fun minimalistNightModeLabel(mode: NightMode): String = when (mode) {
 //    Level 1: SUBTITLES (Off, Top Languages, More..., Manual Sync, Settings, Auto Sync)
 //    Level 2a: < ALL LANGUAGES
 //    Level 2b: < <LANGUAGE> SUBTITLES (tracks + thin vertical scroll indicator)
+//    Level 2c: < SUBTITLE SETTINGS (Style 1 — Apple TV Glass Settings List)
 // =============================================================================
 
 private sealed interface MinimalistSubtitlePage {
     data object Root : MinimalistSubtitlePage
     data object AllLanguages : MinimalistSubtitlePage
+    data object Settings : MinimalistSubtitlePage
     data class LanguageTracks(
         val languageKey: String,
         val languageLabel: String,
@@ -2412,6 +2425,9 @@ internal fun MinimalistSubtitleDrawer(
     addonSubtitles: List<Subtitle>,
     selectedAddonSubtitle: Subtitle?,
     subtitleStyle: SubtitleStyleSettings,
+    isEditingHdrStyle: Boolean,
+    isStyleDisabledByLibass: Boolean,
+    supportsAssStyleCustomization: Boolean,
     subtitleDelayMs: Int,
     installedSubtitleAddonOrder: List<String>,
     isLoadingAddons: Boolean,
@@ -2419,7 +2435,7 @@ internal fun MinimalistSubtitleDrawer(
     onAddonSubtitleSelected: (Subtitle) -> Unit,
     onDisableSubtitles: () -> Unit,
     onOpenSubtitleSyncBar: () -> Unit,
-    onOpenSubtitleStylePanel: () -> Unit,
+    onStyleEvent: (PlayerEvent) -> Unit,
     onOpenAutoSyncPanel: () -> Unit,
     onDismiss: () -> Unit,
     onRegisterBackInterceptor: ((() -> Boolean)?) -> Unit,
@@ -2433,6 +2449,7 @@ internal fun MinimalistSubtitleDrawer(
     val forcedLabel = stringResource(R.string.sub_forced_lang)
 
     var page by remember(visible) { mutableStateOf<MinimalistSubtitlePage>(MinimalistSubtitlePage.Root) }
+    var focusSettingsRowOnRoot by remember(visible) { mutableStateOf(false) }
 
     val activeLanguageKey = remember(internalTracks, selectedInternalIndex, selectedAddonSubtitle) {
         selectedSubtitleLanguageKey(
@@ -2474,12 +2491,15 @@ internal fun MinimalistSubtitleDrawer(
     DisposableEffect(visible, page) {
         if (visible && page !is MinimalistSubtitlePage.Root) {
             onRegisterBackInterceptor {
-                page = when (val current = page) {
+                val current = page
+                focusSettingsRowOnRoot = current is MinimalistSubtitlePage.Settings
+                page = when (current) {
                     is MinimalistSubtitlePage.LanguageTracks -> {
                         if (current.fromAllLanguages) MinimalistSubtitlePage.AllLanguages
                         else MinimalistSubtitlePage.Root
                     }
                     MinimalistSubtitlePage.AllLanguages -> MinimalistSubtitlePage.Root
+                    MinimalistSubtitlePage.Settings -> MinimalistSubtitlePage.Root
                     MinimalistSubtitlePage.Root -> MinimalistSubtitlePage.Root
                 }
                 true
@@ -2489,6 +2509,12 @@ internal fun MinimalistSubtitleDrawer(
         }
         onDispose { onRegisterBackInterceptor(null) }
     }
+
+    val drawerWidth by animateDpAsState(
+        targetValue = if (page is MinimalistSubtitlePage.Settings) 356.dp else MinimalistDrawerWidth,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "minimalistSubtitleDrawerWidth"
+    )
 
     val isRtl = isRtlLayout()
     AnimatedVisibility(
@@ -2513,8 +2539,8 @@ internal fun MinimalistSubtitleDrawer(
         ) {
             Column(
                 modifier = Modifier
-                    .width(MinimalistDrawerWidth)
-                    .heightIn(max = 468.dp)
+                    .width(drawerWidth)
+                    .heightIn(max = 486.dp)
                     .minimalistGlassSurface()
                     .padding(vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -2527,8 +2553,10 @@ internal fun MinimalistSubtitleDrawer(
                             subtitleDelayMs = subtitleDelayMs,
                             isLoadingAddons = isLoadingAddons,
                             showAutoSync = autoSyncEnabled && selectedAddonSubtitle != null,
+                            focusSettingsRowInitially = focusSettingsRowOnRoot,
                             onDisableSubtitles = onDisableSubtitles,
                             onSelectLanguage = { item ->
+                                focusSettingsRowOnRoot = false
                                 page = MinimalistSubtitlePage.LanguageTracks(
                                     languageKey = item.key,
                                     languageLabel = item.label,
@@ -2536,10 +2564,13 @@ internal fun MinimalistSubtitleDrawer(
                                 )
                             },
                             onOpenMoreLanguages = {
+                                focusSettingsRowOnRoot = false
                                 page = MinimalistSubtitlePage.AllLanguages
                             },
                             onOpenSubtitleSyncBar = onOpenSubtitleSyncBar,
-                            onOpenSubtitleStylePanel = onOpenSubtitleStylePanel,
+                            onOpenSubtitleSettings = {
+                                page = MinimalistSubtitlePage.Settings
+                            },
                             onOpenAutoSyncPanel = onOpenAutoSyncPanel
                         )
                     }
@@ -2548,13 +2579,30 @@ internal fun MinimalistSubtitleDrawer(
                         MinimalistSubtitleAllLanguagesPage(
                             languages = allLanguageItems,
                             activeLanguageKey = activeLanguageKey,
-                            onBack = { page = MinimalistSubtitlePage.Root },
+                            onBack = {
+                                focusSettingsRowOnRoot = false
+                                page = MinimalistSubtitlePage.Root
+                            },
                             onSelectLanguage = { item ->
                                 page = MinimalistSubtitlePage.LanguageTracks(
                                     languageKey = item.key,
                                     languageLabel = item.label,
                                     fromAllLanguages = true
                                 )
+                            }
+                        )
+                    }
+
+                    MinimalistSubtitlePage.Settings -> {
+                        MinimalistSubtitleSettingsPage(
+                            subtitleStyle = subtitleStyle,
+                            isEditingHdrStyle = isEditingHdrStyle,
+                            isStyleDisabledByLibass = isStyleDisabledByLibass,
+                            supportsAssStyleCustomization = supportsAssStyleCustomization,
+                            onStyleEvent = onStyleEvent,
+                            onBack = {
+                                focusSettingsRowOnRoot = true
+                                page = MinimalistSubtitlePage.Root
                             }
                         )
                     }
@@ -2586,6 +2634,7 @@ internal fun MinimalistSubtitleDrawer(
                             languageLabel = currentPage.languageLabel,
                             options = tracksForLanguage,
                             onBack = {
+                                focusSettingsRowOnRoot = false
                                 page = if (currentPage.fromAllLanguages) {
                                     MinimalistSubtitlePage.AllLanguages
                                 } else {
@@ -2617,11 +2666,12 @@ private fun MinimalistSubtitleRootPage(
     subtitleDelayMs: Int,
     isLoadingAddons: Boolean,
     showAutoSync: Boolean,
+    focusSettingsRowInitially: Boolean,
     onDisableSubtitles: () -> Unit,
     onSelectLanguage: (SubtitleLanguageRailItem) -> Unit,
     onOpenMoreLanguages: () -> Unit,
     onOpenSubtitleSyncBar: () -> Unit,
-    onOpenSubtitleStylePanel: () -> Unit,
+    onOpenSubtitleSettings: () -> Unit,
     onOpenAutoSyncPanel: () -> Unit
 ) {
     val initialFocusRequester = remember { FocusRequester() }
@@ -2672,7 +2722,11 @@ private fun MinimalistSubtitleRootPage(
             isSelected = isOff,
             trailingText = null,
             showChevron = false,
-            focusRequester = if (isOff || previewLanguages.isEmpty()) initialFocusRequester else null,
+            focusRequester = if (!focusSettingsRowInitially && (isOff || previewLanguages.isEmpty())) {
+                initialFocusRequester
+            } else {
+                null
+            },
             onClick = onDisableSubtitles
         )
 
@@ -2685,7 +2739,11 @@ private fun MinimalistSubtitleRootPage(
                 isSelected = isLangActive,
                 trailingText = null,
                 showChevron = true,
-                focusRequester = if (!isOff && isLangActive) initialFocusRequester else null,
+                focusRequester = if (!focusSettingsRowInitially && !isOff && isLangActive) {
+                    initialFocusRequester
+                } else {
+                    null
+                },
                 onClick = { onSelectLanguage(item) }
             )
         }
@@ -2745,7 +2803,8 @@ private fun MinimalistSubtitleRootPage(
             isSelected = false,
             trailingText = null,
             showChevron = true,
-            onClick = onOpenSubtitleStylePanel
+            focusRequester = if (focusSettingsRowInitially) initialFocusRequester else null,
+            onClick = onOpenSubtitleSettings
         )
 
         if (showAutoSync) {
@@ -2757,6 +2816,653 @@ private fun MinimalistSubtitleRootPage(
                 trailingText = null,
                 showChevron = true,
                 onClick = onOpenAutoSyncPanel
+            )
+        }
+    }
+}
+
+@Composable
+private fun MinimalistSubtitleSettingsPage(
+    subtitleStyle: SubtitleStyleSettings,
+    isEditingHdrStyle: Boolean,
+    isStyleDisabledByLibass: Boolean,
+    supportsAssStyleCustomization: Boolean,
+    onStyleEvent: (PlayerEvent) -> Unit,
+    onBack: () -> Unit
+) {
+    val initialFocusRequester = remember { FocusRequester() }
+    val listState = rememberLazyListState()
+
+    val dispatchStyleEvent: (PlayerEvent) -> Unit = { event ->
+        if (!isStyleDisabledByLibass) {
+            onStyleEvent(event)
+        }
+    }
+    val restrictedRowModifier = if (isStyleDisabledByLibass) {
+        Modifier
+            .alpha(0.35f)
+            .focusGroup()
+            .focusProperties {
+                canFocus = false
+                onEnter = { cancelFocusChange() }
+            }
+    } else {
+        Modifier
+    }
+    val currentAlphaPercent = (Color(subtitleStyle.textColor).alpha * 100f).roundToInt().coerceIn(0, 100)
+
+    LaunchedEffect(Unit) {
+        delay(80)
+        runCatching { initialFocusRequester.requestFocus() }
+    }
+
+    MinimalistDrawerBackHeader(
+        title = stringResource(R.string.player_minimalist_subtitle_settings_header),
+        onBack = onBack
+    )
+
+    DrawerHairlineDivider()
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 398.dp)
+    ) {
+        LazyColumn(
+            state = listState,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            contentPadding = PaddingValues(start = 10.dp, end = 14.dp, top = 2.dp, bottom = 4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .dpadRepeatThrottle()
+        ) {
+            if (supportsAssStyleCustomization) {
+                item(key = "customize_ass") {
+                    MinimalistSubtitleSwitchRow(
+                        title = stringResource(R.string.subtitle_style_customize_ass),
+                        checked = subtitleStyle.customizeAss,
+                        onToggle = {
+                            onStyleEvent(PlayerEvent.OnSetSubtitleCustomizeAss(!subtitleStyle.customizeAss))
+                        }
+                    )
+                }
+            }
+
+            item(key = "font_size") {
+                MinimalistSubtitleStepperRow(
+                    title = stringResource(R.string.subtitle_style_font_size),
+                    valueText = "${subtitleStyle.size}%",
+                    decreaseFocusRequester = initialFocusRequester,
+                    onDecrease = { onStyleEvent(PlayerEvent.OnSetSubtitleSize(subtitleStyle.size - 10)) },
+                    onIncrease = { onStyleEvent(PlayerEvent.OnSetSubtitleSize(subtitleStyle.size + 10)) }
+                )
+            }
+
+            item(key = "bold") {
+                MinimalistSubtitleSwitchRow(
+                    title = stringResource(R.string.subtitle_style_bold),
+                    checked = subtitleStyle.bold,
+                    modifier = restrictedRowModifier,
+                    onToggle = {
+                        dispatchStyleEvent(PlayerEvent.OnSetSubtitleBold(!subtitleStyle.bold))
+                    }
+                )
+            }
+
+            item(key = "divider_color") {
+                MinimalistSettingsInnerDivider()
+            }
+
+            item(key = "text_color") {
+                MinimalistSubtitleColorRow(
+                    title = if (isEditingHdrStyle) {
+                        stringResource(R.string.subtitle_style_text_color_hdr)
+                    } else {
+                        stringResource(R.string.subtitle_style_text_color)
+                    },
+                    colors = SubtitleTextColorPresets,
+                    selectedColorArgb = Color(subtitleStyle.textColor).copy(alpha = 1f).toArgb(),
+                    inlineSwatches = false,
+                    modifier = restrictedRowModifier,
+                    onSelectColor = { color ->
+                        val currentAlpha = Color(subtitleStyle.textColor).alpha
+                        dispatchStyleEvent(
+                            PlayerEvent.OnSetSubtitleTextColor(color.copy(alpha = currentAlpha).toArgb())
+                        )
+                    }
+                )
+            }
+
+            item(key = "text_opacity") {
+                MinimalistSubtitleStepperRow(
+                    title = if (isEditingHdrStyle) {
+                        stringResource(R.string.subtitle_style_text_opacity_hdr)
+                    } else {
+                        stringResource(R.string.subtitle_style_text_opacity)
+                    },
+                    valueText = "$currentAlphaPercent%",
+                    modifier = restrictedRowModifier,
+                    onDecrease = {
+                        val newAlpha = (currentAlphaPercent - 10).coerceAtLeast(0) / 100f
+                        dispatchStyleEvent(
+                            PlayerEvent.OnSetSubtitleTextColor(
+                                Color(subtitleStyle.textColor).copy(alpha = newAlpha).toArgb()
+                            )
+                        )
+                    },
+                    onIncrease = {
+                        val newAlpha = (currentAlphaPercent + 10).coerceAtMost(100) / 100f
+                        dispatchStyleEvent(
+                            PlayerEvent.OnSetSubtitleTextColor(
+                                Color(subtitleStyle.textColor).copy(alpha = newAlpha).toArgb()
+                            )
+                        )
+                    }
+                )
+            }
+
+            if (isEditingHdrStyle) {
+                item(key = "hdr_brightness") {
+                    MinimalistSubtitleStepperRow(
+                        title = stringResource(R.string.subtitle_style_brightness_hdr),
+                        valueText = "${subtitleStyle.hdrBrightness}%",
+                        modifier = restrictedRowModifier,
+                        onDecrease = {
+                            dispatchStyleEvent(
+                                PlayerEvent.OnSetSubtitleHdrBrightness(subtitleStyle.hdrBrightness - 10)
+                            )
+                        },
+                        onIncrease = {
+                            dispatchStyleEvent(
+                                PlayerEvent.OnSetSubtitleHdrBrightness(subtitleStyle.hdrBrightness + 10)
+                            )
+                        }
+                    )
+                }
+            }
+
+            item(key = "divider_outline") {
+                MinimalistSettingsInnerDivider()
+            }
+
+            item(key = "outline_enabled") {
+                MinimalistSubtitleSwitchRow(
+                    title = stringResource(R.string.subtitle_style_outline),
+                    checked = subtitleStyle.outlineEnabled,
+                    modifier = restrictedRowModifier,
+                    onToggle = {
+                        dispatchStyleEvent(
+                            PlayerEvent.OnSetSubtitleOutlineEnabled(!subtitleStyle.outlineEnabled)
+                        )
+                    }
+                )
+            }
+
+            item(key = "outline_color") {
+                MinimalistSubtitleColorRow(
+                    title = stringResource(R.string.player_minimalist_subtitle_outline_color),
+                    colors = SubtitleOutlineColorPresets,
+                    selectedColorArgb = subtitleStyle.outlineColor,
+                    swatchAlpha = if (subtitleStyle.outlineEnabled) 1f else 0.42f,
+                    inlineSwatches = true,
+                    modifier = restrictedRowModifier,
+                    onSelectColor = { color ->
+                        if (!subtitleStyle.outlineEnabled) {
+                            dispatchStyleEvent(PlayerEvent.OnSetSubtitleOutlineEnabled(true))
+                        }
+                        dispatchStyleEvent(PlayerEvent.OnSetSubtitleOutlineColor(color.toArgb()))
+                    }
+                )
+            }
+
+            item(key = "divider_position") {
+                MinimalistSettingsInnerDivider()
+            }
+
+            item(key = "bottom_offset") {
+                MinimalistSubtitleStepperRow(
+                    title = stringResource(R.string.subtitle_style_bottom_offset),
+                    valueText = subtitleStyle.verticalOffset.toString(),
+                    modifier = restrictedRowModifier,
+                    onDecrease = {
+                        dispatchStyleEvent(
+                            PlayerEvent.OnSetSubtitleVerticalOffset(subtitleStyle.verticalOffset - 5)
+                        )
+                    },
+                    onIncrease = {
+                        dispatchStyleEvent(
+                            PlayerEvent.OnSetSubtitleVerticalOffset(subtitleStyle.verticalOffset + 5)
+                        )
+                    }
+                )
+            }
+
+            item(key = "reset_defaults") {
+                Spacer(modifier = Modifier.height(4.dp))
+                MinimalistSubtitleResetButton(
+                    modifier = restrictedRowModifier,
+                    onClick = { dispatchStyleEvent(PlayerEvent.OnResetSubtitleDefaults) }
+                )
+            }
+        }
+
+        MinimalistVerticalScrollTrack(
+            listState = listState,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .padding(end = 4.dp, top = 6.dp, bottom = 6.dp)
+        )
+    }
+}
+
+@Composable
+private fun MinimalistSettingsInnerDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 6.dp, vertical = 3.dp)
+            .height(1.dp)
+            .background(MinimalistDividerColor)
+    )
+}
+
+@Composable
+private fun MinimalistSubtitleStepperRow(
+    title: String,
+    valueText: String,
+    onDecrease: () -> Unit,
+    onIncrease: () -> Unit,
+    decreaseFocusRequester: FocusRequester? = null,
+    modifier: Modifier = Modifier
+) {
+    var hasRowFocus by remember { mutableStateOf(false) }
+    val rowShape = RoundedCornerShape(11.dp)
+    val rowBg by animateColorAsState(
+        targetValue = if (hasRowFocus) Color.White.copy(alpha = 0.14f) else Color.Transparent,
+        animationSpec = tween(durationMillis = 120),
+        label = "subtitleStepperRowBg"
+    )
+    val rowBorder by animateColorAsState(
+        targetValue = if (hasRowFocus) Color.White.copy(alpha = 0.24f) else Color.Transparent,
+        animationSpec = tween(durationMillis = 120),
+        label = "subtitleStepperRowBorder"
+    )
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(rowShape)
+            .background(rowBg)
+            .border(width = 1.dp, color = rowBorder, shape = rowShape)
+            .onFocusChanged { hasRowFocus = it.hasFocus }
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 13.5.sp,
+                fontWeight = if (hasRowFocus) FontWeight.Medium else FontWeight.Normal
+            ),
+            color = MinimalistPrimaryInk,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp)
+        )
+
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MinimalistSettingsStepButton(
+                    icon = Icons.Default.Remove,
+                    contentDescription = stringResource(R.string.cd_decrease),
+                    focusRequester = decreaseFocusRequester,
+                    onClick = onDecrease
+                )
+                Text(
+                    text = valueText.keepLtr(),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = if (hasRowFocus) MinimalistAccentSky else MinimalistPrimaryInk,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.widthIn(min = 42.dp)
+                )
+                MinimalistSettingsStepButton(
+                    icon = Icons.Default.Add,
+                    contentDescription = stringResource(R.string.cd_increase),
+                    onClick = onIncrease
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MinimalistSettingsStepButton(
+    icon: ImageVector,
+    contentDescription: String,
+    focusRequester: FocusRequester? = null,
+    onClick: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    Card(
+        onClick = onClick,
+        modifier = Modifier
+            .size(28.dp)
+            .onFocusChanged { isFocused = it.isFocused }
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
+        colors = CardDefaults.colors(
+            containerColor = Color.White.copy(alpha = 0.13f),
+            focusedContainerColor = MinimalistWhitePillFill
+        ),
+        shape = CardDefaults.shape(CircleShape),
+        border = CardDefaults.border(
+            border = Border(
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                shape = CircleShape
+            ),
+            focusedBorder = Border(
+                border = BorderStroke(1.5.dp, Color.White),
+                shape = CircleShape
+            )
+        ),
+        scale = CardDefaults.scale(focusedScale = 1.08f, pressedScale = 0.95f)
+    ) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (isFocused) MinimalistDarkInk else MinimalistPrimaryInk,
+                modifier = Modifier.size(15.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MinimalistSubtitleSwitchRow(
+    title: String,
+    checked: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val rowShape = RoundedCornerShape(11.dp)
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) Color(0xFF34C759) else Color.White.copy(alpha = 0.22f),
+        animationSpec = tween(durationMillis = 150),
+        label = "subtitleSwitchTrack"
+    )
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 18.dp else 2.dp,
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        label = "subtitleSwitchThumb"
+    )
+
+    Card(
+        onClick = onToggle,
+        modifier = modifier
+            .fillMaxWidth()
+            .clearAndSetSemantics {
+                role = Role.Switch
+                contentDescription = title
+                toggleableState = ToggleableState(checked)
+            },
+        colors = CardDefaults.colors(
+            containerColor = Color.Transparent,
+            focusedContainerColor = MinimalistFocusedFill
+        ),
+        shape = CardDefaults.shape(rowShape),
+        border = CardDefaults.border(
+            border = Border(border = BorderStroke(1.dp, Color.Transparent), shape = rowShape),
+            focusedBorder = Border(border = BorderStroke(1.dp, MinimalistFocusedBorder), shape = rowShape)
+        ),
+        scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 0.99f)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
+                color = MinimalistPrimaryInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 10.dp)
+            )
+
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Box(
+                    modifier = Modifier
+                        .width(40.dp)
+                        .height(24.dp)
+                        .clip(CircleShape)
+                        .background(trackColor)
+                        .border(
+                            width = 1.dp,
+                            color = Color.White.copy(alpha = if (checked) 0.30f else 0.16f),
+                            shape = CircleShape
+                        ),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(x = thumbOffset.roundToPx(), y = 0) }
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MinimalistSubtitleColorRow(
+    title: String,
+    colors: List<Color>,
+    selectedColorArgb: Int,
+    inlineSwatches: Boolean,
+    swatchAlpha: Float = 1f,
+    onSelectColor: (Color) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var hasRowFocus by remember { mutableStateOf(false) }
+    val rowShape = RoundedCornerShape(11.dp)
+    val rowBg by animateColorAsState(
+        targetValue = if (hasRowFocus) Color.White.copy(alpha = 0.14f) else Color.Transparent,
+        animationSpec = tween(durationMillis = 120),
+        label = "subtitleColorRowBg"
+    )
+    val rowBorder by animateColorAsState(
+        targetValue = if (hasRowFocus) Color.White.copy(alpha = 0.24f) else Color.Transparent,
+        animationSpec = tween(durationMillis = 120),
+        label = "subtitleColorRowBorder"
+    )
+
+    if (inlineSwatches) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .clip(rowShape)
+                .background(rowBg)
+                .border(width = 1.dp, color = rowBorder, shape = rowShape)
+                .onFocusChanged { hasRowFocus = it.hasFocus }
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 13.5.sp,
+                    fontWeight = if (hasRowFocus) FontWeight.Medium else FontWeight.Normal
+                ),
+                color = MinimalistPrimaryInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                colors.forEach { color ->
+                    MinimalistSubtitleColorDot(
+                        color = color,
+                        swatchAlpha = swatchAlpha,
+                        isSelected = color.copy(alpha = 1f).toArgb() == (selectedColorArgb or 0xFF000000.toInt()),
+                        onClick = { onSelectColor(color) }
+                    )
+                }
+            }
+        }
+    } else {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .clip(rowShape)
+                .background(rowBg)
+                .border(width = 1.dp, color = rowBorder, shape = rowShape)
+                .onFocusChanged { hasRowFocus = it.hasFocus }
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 13.5.sp,
+                    fontWeight = if (hasRowFocus) FontWeight.Medium else FontWeight.Normal
+                ),
+                color = MinimalistPrimaryInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                colors.forEach { color ->
+                    MinimalistSubtitleColorDot(
+                        color = color,
+                        swatchAlpha = swatchAlpha,
+                        isSelected = color.copy(alpha = 1f).toArgb() == (selectedColorArgb or 0xFF000000.toInt()),
+                        onClick = { onSelectColor(color) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MinimalistSubtitleColorDot(
+    color: Color,
+    swatchAlpha: Float,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val checkTint = if (color.luminance() > 0.55f) MinimalistDarkInk else Color.White
+
+    Card(
+        onClick = onClick,
+        modifier = Modifier
+            .size(26.dp)
+            .onFocusChanged { isFocused = it.isFocused }
+            .semantics {
+                role = Role.RadioButton
+                selected = isSelected
+            },
+        colors = CardDefaults.colors(
+            containerColor = color.copy(alpha = swatchAlpha),
+            focusedContainerColor = color.copy(alpha = swatchAlpha)
+        ),
+        shape = CardDefaults.shape(CircleShape),
+        border = CardDefaults.border(
+            border = Border(
+                border = BorderStroke(
+                    width = if (isSelected) 2.dp else 1.dp,
+                    color = if (isSelected) MinimalistAccentSky else Color.White.copy(alpha = 0.34f)
+                ),
+                shape = CircleShape
+            ),
+            focusedBorder = Border(
+                border = BorderStroke(2.5.dp, Color.White),
+                shape = CircleShape
+            )
+        ),
+        scale = CardDefaults.scale(focusedScale = 1.16f, pressedScale = 0.96f)
+    ) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (isSelected) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    tint = checkTint.copy(alpha = if (isFocused) 1f else 0.92f),
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MinimalistSubtitleResetButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(10.dp)
+    Card(
+        onClick = onClick,
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { role = Role.Button },
+        colors = CardDefaults.colors(
+            containerColor = Color.White.copy(alpha = 0.08f),
+            focusedContainerColor = MinimalistFocusedFill
+        ),
+        shape = CardDefaults.shape(shape),
+        border = CardDefaults.border(
+            border = Border(border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)), shape = shape),
+            focusedBorder = Border(border = BorderStroke(1.5.dp, MinimalistFocusedBorder), shape = shape)
+        ),
+        scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 0.99f)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = stringResource(R.string.player_minimalist_subtitle_reset_defaults),
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                color = MinimalistSecondaryInk,
+                maxLines = 1
             )
         }
     }

@@ -2417,6 +2417,11 @@ fun PlayerScreen(
             uiState.serverSubtitleTracks.firstOrNull { it.isSelected }?.index ?: -1
         }
         if (isMinimalistUi) {
+            val isUsingMpv = uiState.internalPlayerEngine == InternalPlayerEngine.MVP_PLAYER
+            val supportsAssStyleCustomization = uiState.isAssSubtitleSelected && isUsingMpv
+            val isAssStyleRestricted = uiState.isAssSubtitleStyleActive &&
+                !(supportsAssStyleCustomization && uiState.editableSubtitleStyle.customizeAss)
+
             MinimalistSubtitleDrawer(
                 visible = uiState.showSubtitleOverlay && uiState.subtitleSyncPanel == null,
                 internalTracks = subtitleTracksToShow,
@@ -2424,6 +2429,9 @@ fun PlayerScreen(
                 addonSubtitles = uiState.addonSubtitles,
                 selectedAddonSubtitle = uiState.selectedAddonSubtitle,
                 subtitleStyle = uiState.editableSubtitleStyle,
+                isEditingHdrStyle = uiState.isEditingHdrSubtitleStyle,
+                isStyleDisabledByLibass = isAssStyleRestricted,
+                supportsAssStyleCustomization = supportsAssStyleCustomization,
                 subtitleDelayMs = uiState.subtitleDelayMs,
                 installedSubtitleAddonOrder = uiState.installedSubtitleAddonOrder,
                 isLoadingAddons = uiState.isLoadingAddonSubtitles,
@@ -2431,7 +2439,12 @@ fun PlayerScreen(
                 onAddonSubtitleSelected = { viewModel.onEvent(PlayerEvent.OnSelectAddonSubtitle(it)) },
                 onDisableSubtitles = { viewModel.onEvent(PlayerEvent.OnDisableSubtitles) },
                 onOpenSubtitleSyncBar = { viewModel.onEvent(PlayerEvent.OnShowSubtitleDelayOverlay) },
-                onOpenSubtitleStylePanel = { viewModel.onEvent(PlayerEvent.OnOpenSubtitleStylePanel) },
+                onStyleEvent = { event ->
+                    val allowed = !isAssStyleRestricted ||
+                        event is PlayerEvent.OnSetSubtitleSize ||
+                        (supportsAssStyleCustomization && event is PlayerEvent.OnSetSubtitleCustomizeAss)
+                    if (allowed) viewModel.onEvent(event)
+                },
                 onOpenAutoSyncPanel = { viewModel.onEvent(PlayerEvent.OnOpenSubtitleSyncPanel) },
                 onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
                 onRegisterBackInterceptor = { minimalistBackInterceptor = it },

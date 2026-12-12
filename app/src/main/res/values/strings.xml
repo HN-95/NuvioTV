@@ -816,6 +816,9 @@
     <string name="player_minimalist_manual_sync">Manual Sync</string>
     <string name="player_minimalist_manual_sync_hint">-0.5s, +0.5s, etc.</string>
     <string name="player_minimalist_subtitle_settings">Subtitle Settings</string>
+    <string name="player_minimalist_subtitle_settings_header">SUBTITLE SETTINGS</string>
+    <string name="player_minimalist_subtitle_outline_color">Outline Color</string>
+    <string name="player_minimalist_subtitle_reset_defaults">Reset to Defaults</string>
     <string name="player_minimalist_auto_sync">Auto Sync</string>
     <string name="player_minimalist_sync_by_line">By Line</string>
     <string name="player_minimalist_sync_audio_title">AUDIO SYNC</string>
