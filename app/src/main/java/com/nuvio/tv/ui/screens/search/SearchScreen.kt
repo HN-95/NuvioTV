@@ -157,9 +157,11 @@ fun SearchScreen(
     val strVoiceUnavailable = stringResource(R.string.search_voice_unavailable)
     val voiceFocusRequester = remember { FocusRequester() }
     val searchFocusRequester = remember { FocusRequester() }
+    val addonsButtonFocusRequester = remember { FocusRequester() }
     val discoverFirstItemFocusRequester = remember { FocusRequester() }
     val recentClearHistoryFocusRequester = remember { FocusRequester() }
     val discoverButtonFocusRequester = remember { FocusRequester() }
+    var showAddonFilterDrawer by remember { mutableStateOf(false) }
     var isSearchFieldFocused by remember { mutableStateOf(false) }
     // Track the whole input row, including voice and Discover.
     var inputRowHasFocus by remember { mutableStateOf(false) }
@@ -378,6 +380,9 @@ fun SearchScreen(
             submittedQuery = trimmedSubmittedQuery
         )
     }
+    LaunchedEffect(Unit) {
+        viewModel.ensureSearchableAddonsLoaded()
+    }
     LaunchedEffect(isDiscoverMode) {
         if (isDiscoverMode) viewModel.ensureDiscoverLoaded()
     }
@@ -539,7 +544,7 @@ fun SearchScreen(
     val latestPendingDiscoverRestore by rememberUpdatedState(pendingDiscoverRestoreOnResume)
     val latestInitialFocusRequester by rememberUpdatedState(initialFocusRequester)
     val latestShouldKeepSearchFocus by rememberUpdatedState(
-        focusResults || uiState.isSearching || isVoiceListening
+        focusResults || uiState.isSearching || isVoiceListening || showAddonFilterDrawer
     )
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -619,6 +624,17 @@ fun SearchScreen(
             }
         }
 
+        val dismissAddonFilterDrawer: () -> Unit = {
+            showAddonFilterDrawer = false
+            coroutineScope.launch {
+                repeat(2) { withFrameNanos { } }
+                runCatching { addonsButtonFocusRequester.requestFocus() }
+            }
+        }
+        BackHandler(enabled = showAddonFilterDrawer) {
+            dismissAddonFilterDrawer()
+        }
+
         // Skip the initial composition; there is nothing stale to reset yet.
         var lastScrollResetQuery by remember { mutableStateOf(uiState.query) }
         LaunchedEffect(uiState.query) {
@@ -682,9 +698,18 @@ fun SearchScreen(
                     },
                     discoverFocusRequester = discoverButtonFocusRequester,
                     showDiscoverButton = uiState.discoverLocation == DiscoverLocation.IN_SEARCH,
+                    showAddonsFilterButton = uiState.searchableAddons.isNotEmpty(),
+                    enabledAddonToggleCount = uiState.enabledSearchAddonToggles,
+                    totalAddonToggleCount = uiState.totalSearchAddonToggles,
+                    hasDisabledSearchAddons = uiState.hasDisabledSearchAddons,
+                    addonsFilterFocusRequester = addonsButtonFocusRequester,
+                    onOpenAddonsFilter = {
+                        keyboardController?.hide()
+                        showAddonFilterDrawer = true
+                    },
                     keyboardController = keyboardController,
                     clearHistoryFocusRequester = if (showRecentSearches) recentClearHistoryFocusRequester else null,
-                    isScreenActive = isScreenActive
+                    isScreenActive = isScreenActive && !showAddonFilterDrawer
                 )
             }
 
@@ -960,6 +985,21 @@ fun SearchScreen(
                 }
             }
         }
+
+        SearchAddonFilterDrawer(
+            visible = showAddonFilterDrawer,
+            searchableAddons = uiState.searchableAddons,
+            enabledToggleCount = uiState.enabledSearchAddonToggles,
+            totalToggleCount = uiState.totalSearchAddonToggles,
+            hasDisabledAddons = uiState.hasDisabledSearchAddons,
+            onToggleAddonType = { addonKey, contentType ->
+                viewModel.onEvent(SearchEvent.ToggleSearchAddonType(addonKey, contentType))
+            },
+            onEnableAll = {
+                viewModel.onEvent(SearchEvent.EnableAllSearchAddons)
+            },
+            onDismiss = dismissAddonFilterDrawer
+        )
     }
 
     val posterOptionsState by viewModel.posterOptions.state.collectAsState()
@@ -1207,6 +1247,12 @@ private fun SearchInputField(
     onOpenDiscover: () -> Unit,
     discoverFocusRequester: FocusRequester? = null,
     showDiscoverButton: Boolean,
+    showAddonsFilterButton: Boolean = false,
+    enabledAddonToggleCount: Int = 0,
+    totalAddonToggleCount: Int = 0,
+    hasDisabledSearchAddons: Boolean = false,
+    addonsFilterFocusRequester: FocusRequester = remember { FocusRequester() },
+    onOpenAddonsFilter: () -> Unit = {},
     keyboardController: androidx.compose.ui.platform.SoftwareKeyboardController?,
     clearHistoryFocusRequester: FocusRequester?,
     isScreenActive: Boolean = true
@@ -1396,7 +1442,13 @@ private fun SearchInputField(
                         else -> {
                             val clearHistoryKey = RtlKeyUtils.getClearHistoryDpadKey(isRtl)
                             if (keyEvent.nativeKeyEvent.keyCode == clearHistoryKey) {
-                                if (clearHistoryFocusRequester != null) {
+                                if (query.isEmpty() && showAddonsFilterButton) {
+                                    if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                                        keyboardController?.hide()
+                                        runCatching { addonsFilterFocusRequester.requestFocus() }
+                                    }
+                                    return@onPreviewKeyEvent true
+                                } else if (!showAddonsFilterButton && clearHistoryFocusRequester != null) {
                                     if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                                         keyboardController?.hide()
                                         runCatching { clearHistoryFocusRequester.requestFocus() }
@@ -1470,6 +1522,22 @@ private fun SearchInputField(
                     tint = NuvioTheme.colors.TextPrimary
                 )
             }
+        }
+
+        if (showAddonsFilterButton) {
+            Spacer(modifier = Modifier.width(NuvioTheme.spacing.md))
+            SearchAddonsFilterButton(
+                enabledCount = enabledAddonToggleCount,
+                totalCount = totalAddonToggleCount,
+                hasDisabledAddons = hasDisabledSearchAddons,
+                focusRequester = addonsFilterFocusRequester,
+                onClick = onOpenAddonsFilter,
+                modifier = Modifier.focusProperties {
+                    if (clearHistoryFocusRequester != null) {
+                        down = clearHistoryFocusRequester
+                    }
+                }
+            )
         }
     }
 }

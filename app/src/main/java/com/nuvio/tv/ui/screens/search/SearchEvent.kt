@@ -20,5 +20,11 @@ sealed interface SearchEvent {
     data class SelectDiscoverGenre(val genre: String?) : SearchEvent
     data object LoadNextDiscoverResults : SearchEvent
 
+    data class ToggleSearchAddonType(
+        val addonKey: String,
+        val contentType: SearchAddonContentType
+    ) : SearchEvent
+    data object EnableAllSearchAddons : SearchEvent
+
     data object Retry : SearchEvent
 }

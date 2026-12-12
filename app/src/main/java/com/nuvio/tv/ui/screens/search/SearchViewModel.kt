@@ -100,6 +100,9 @@ class SearchViewModel @Inject constructor(
     private var lastNonEmptyQuery: String = ""
     private var revealBatchAfterNextDiscoverFetch = false
     private var hideUnreleasedContent = false
+    private var disabledSearchAddonTypes: Set<String> = emptySet()
+    private var latestSearchAddons: List<Addon> = emptyList()
+    private var searchableAddonsObserverJob: Job? = null
 
     private companion object {
         const val DISCOVER_INITIAL_LIMIT = 100
@@ -187,6 +190,18 @@ class SearchViewModel @Inject constructor(
                 _uiState.update { it.copy(recentSearches = recent.take(MAX_RECENT_SEARCHES)) }
             }
         }
+        viewModelScope.launch {
+            searchHistoryDataStore.disabledSearchAddonTypes
+                .distinctUntilChanged()
+                .collectLatest { disabled ->
+                    val changed = disabled != disabledSearchAddonTypes
+                    disabledSearchAddonTypes = disabled
+                    refreshSearchableAddonsState()
+                    if (changed) {
+                        rerunActiveSearchForFilterChange()
+                    }
+                }
+        }
     }
 
     private data class LayoutPrefs(
@@ -196,6 +211,21 @@ class SearchViewModel @Inject constructor(
         val heightDp: Int,
         val cornerRadiusDp: Int
     )
+
+    fun ensureSearchableAddonsLoaded() {
+        if (searchableAddonsObserverJob?.isActive == true) return
+        searchableAddonsObserverJob = viewModelScope.launch {
+            combine(
+                addonRepository.getInstalledAddons(),
+                serverCatalog.searchAddons
+            ) { installed, server ->
+                installed.enabledAddons() + server
+            }.collectLatest { addons ->
+                latestSearchAddons = addons
+                refreshSearchableAddonsState()
+            }
+        }
+    }
 
     fun ensureDiscoverLoaded() {
         val state = _uiState.value
@@ -252,6 +282,8 @@ class SearchViewModel @Inject constructor(
             is SearchEvent.SelectDiscoverCatalog -> selectDiscoverCatalog(event.catalogKey)
             is SearchEvent.SelectDiscoverGenre -> selectDiscoverGenre(event.genre)
             SearchEvent.LoadNextDiscoverResults -> loadNextDiscoverResults()
+            is SearchEvent.ToggleSearchAddonType -> toggleSearchAddonType(event.addonKey, event.contentType)
+            SearchEvent.EnableAllSearchAddons -> enableAllSearchAddons()
             SearchEvent.Retry -> {
                 // An explicit retry must refetch even though nothing about the request changed.
                 lastRequestKey = null
@@ -607,7 +639,11 @@ class SearchViewModel @Inject constructor(
 
             if (generation != searchGeneration || activeSearchQuery != query) return@launch
 
-            val searchTargets = buildSearchTargets(addons)
+            latestSearchAddons = addons
+            refreshSearchableAddonsState()
+
+            val allSearchTargets = buildAllSearchTargets(addons)
+            val searchTargets = filterEnabledSearchTargets(allSearchTargets, disabledSearchAddonTypes)
 
             // Same query against the same catalogs, and that run either finished or is still
             // arriving, so there is nothing new to fetch. Without this, pressing Done after live
@@ -641,10 +677,15 @@ class SearchViewModel @Inject constructor(
             _uiState.update { it.copy(isSearching = true, error = null, installedAddons = addons) }
 
             if (searchTargets.isEmpty()) {
+                val emptyError = if (allSearchTargets.isNotEmpty() && disabledSearchAddonTypes.isNotEmpty()) {
+                    context.getString(R.string.search_error_all_addons_disabled)
+                } else {
+                    context.getString(R.string.search_error_no_catalogs)
+                }
                 _uiState.update {
                     it.copy(
                         isSearching = false,
-                        error = context.getString(R.string.search_error_no_catalogs),
+                        error = emptyError,
                         catalogRows = emptyList()
                     )
                 }
@@ -1197,29 +1238,154 @@ class SearchViewModel @Inject constructor(
         return filtered.firstOrNull { it.key == preferredKey } ?: filtered.firstOrNull()
     }
 
-    private fun buildSearchTargets(addons: List<Addon>): List<Pair<Addon, CatalogDescriptor>> {
-        val allSearchTargets = addons.flatMap { addon ->
+    private fun refreshSearchableAddonsState() {
+        val filters = buildSearchableAddonFilters(
+            addons = latestSearchAddons,
+            disabledToggleKeys = disabledSearchAddonTypes
+        )
+        _uiState.update { it.copy(searchableAddons = filters) }
+    }
+
+    private fun toggleSearchAddonType(addonKey: String, contentType: SearchAddonContentType) {
+        val toggleKey = searchAddonToggleKey(addonKey, contentType)
+        val shouldEnable = toggleKey in disabledSearchAddonTypes
+        disabledSearchAddonTypes = if (shouldEnable) {
+            disabledSearchAddonTypes - toggleKey
+        } else {
+            disabledSearchAddonTypes + toggleKey
+        }
+        refreshSearchableAddonsState()
+        rerunActiveSearchForFilterChange()
+        viewModelScope.launch {
+            searchHistoryDataStore.setSearchAddonTypeEnabled(toggleKey, shouldEnable)
+        }
+    }
+
+    private fun enableAllSearchAddons() {
+        if (disabledSearchAddonTypes.isEmpty()) return
+        disabledSearchAddonTypes = emptySet()
+        refreshSearchableAddonsState()
+        rerunActiveSearchForFilterChange()
+        viewModelScope.launch {
+            searchHistoryDataStore.enableAllSearchAddons()
+        }
+    }
+
+    private fun rerunActiveSearchForFilterChange() {
+        val activeQuery = _uiState.value.submittedQuery.trim()
+        if (activeQuery.length < MIN_SEARCH_QUERY_LENGTH) return
+
+        // Immediately hide rows whose addon/content-type toggle was just unchecked so the
+        // background updates visibly without waiting for the network round-trip.
+        _uiState.update { state ->
+            state.copy(
+                catalogRows = state.catalogRows.filter { row ->
+                    val contentType = row.searchContentType() ?: return@filter true
+                    val key = searchAddonToggleKey(
+                        addonKey = searchAddonKey(row.addonId, row.addonBaseUrl),
+                        contentType = contentType
+                    )
+                    key !in disabledSearchAddonTypes
+                }
+            )
+        }
+
+        lastRequestKey = null
+        lastCompletedRequestKey = null
+        cancelSearchRun()
+        performSearch(activeQuery, keepSuggestions = false)
+    }
+
+    private fun buildAllSearchTargets(addons: List<Addon>): List<Pair<Addon, CatalogDescriptor>> =
+        addons.flatMap { addon ->
             addon.catalogs
                 .filter { catalog -> catalog.isSearchable() }
                 .map { catalog -> addon to catalog }
         }
 
-        return allSearchTargets
-    }
-
-    /**
-     * A catalog is only searchable if a search is all it needs. One that also requires something we
-     * cannot supply, a mandatory genre for instance, answers with an error or nothing at all, so
-     * querying it just costs a request per keystroke and leaves a row that never fills in.
-     */
-    private fun CatalogDescriptor.isSearchable(): Boolean =
-        supportsExtra("search") &&
-            extra.none { property ->
-                property.isRequired && !property.name.equals("search", ignoreCase = true)
-            }
+    private fun buildSearchTargets(addons: List<Addon>): List<Pair<Addon, CatalogDescriptor>> =
+        filterEnabledSearchTargets(buildAllSearchTargets(addons), disabledSearchAddonTypes)
 
     private fun catalogKey(addonId: String, addonBaseUrl: String, type: String, catalogId: String): String {
         return catalogRowStableKey(addonId, addonBaseUrl, type, catalogId)
+    }
+}
+
+/**
+ * A catalog is only searchable if a search is all it needs. One that also requires something we
+ * cannot supply, a mandatory genre for instance, answers with an error or nothing at all, so
+ * querying it just costs a request per keystroke and leaves a row that never fills in.
+ */
+internal fun CatalogDescriptor.isSearchable(): Boolean =
+    supportsExtra("search") &&
+        extra.none { property ->
+            property.isRequired && !property.name.equals("search", ignoreCase = true)
+        }
+
+internal fun CatalogDescriptor.searchContentType(): SearchAddonContentType? {
+    val normalized = apiType.trim().lowercase()
+    return when {
+        normalized == "movie" || type == ContentType.MOVIE -> SearchAddonContentType.MOVIES
+        normalized == "series" || normalized == "tv" ||
+            type == ContentType.SERIES || type == ContentType.TV -> SearchAddonContentType.SERIES
+        else -> null
+    }
+}
+
+internal fun CatalogRow.searchContentType(): SearchAddonContentType? {
+    val normalized = apiType.trim().lowercase()
+    return when {
+        normalized == "movie" || type == ContentType.MOVIE -> SearchAddonContentType.MOVIES
+        normalized == "series" || normalized == "tv" ||
+            type == ContentType.SERIES || type == ContentType.TV -> SearchAddonContentType.SERIES
+        else -> null
+    }
+}
+
+internal fun buildSearchableAddonFilters(
+    addons: List<Addon>,
+    disabledToggleKeys: Set<String>
+): List<SearchableAddonFilter> {
+    val seenKeys = linkedSetOf<String>()
+    return addons.mapNotNull { addon ->
+        val addonKey = searchAddonKey(addon.id, addon.baseUrl)
+        if (!seenKeys.add(addonKey)) return@mapNotNull null
+
+        val searchableCatalogs = addon.catalogs.filter { it.isSearchable() }
+        val supportsMovies = searchableCatalogs.any { it.searchContentType() == SearchAddonContentType.MOVIES }
+        val supportsSeries = searchableCatalogs.any { it.searchContentType() == SearchAddonContentType.SERIES }
+        if (!supportsMovies && !supportsSeries) return@mapNotNull null
+
+        val moviesEnabled = supportsMovies &&
+            searchAddonToggleKey(addonKey, SearchAddonContentType.MOVIES) !in disabledToggleKeys
+        val seriesEnabled = supportsSeries &&
+            searchAddonToggleKey(addonKey, SearchAddonContentType.SERIES) !in disabledToggleKeys
+
+        SearchableAddonFilter(
+            addonKey = addonKey,
+            addonId = addon.id,
+            addonName = addon.displayName,
+            addonBaseUrl = addon.baseUrl,
+            supportsMovies = supportsMovies,
+            supportsSeries = supportsSeries,
+            moviesEnabled = moviesEnabled,
+            seriesEnabled = seriesEnabled
+        )
+    }
+}
+
+internal fun filterEnabledSearchTargets(
+    targets: List<Pair<Addon, CatalogDescriptor>>,
+    disabledToggleKeys: Set<String>
+): List<Pair<Addon, CatalogDescriptor>> {
+    if (disabledToggleKeys.isEmpty()) return targets
+    return targets.filter { (addon, catalog) ->
+        val contentType = catalog.searchContentType() ?: return@filter true
+        val toggleKey = searchAddonToggleKey(
+            addonKey = searchAddonKey(addon.id, addon.baseUrl),
+            contentType = contentType
+        )
+        toggleKey !in disabledToggleKeys
     }
 }
 

@@ -20,6 +20,36 @@ internal fun shouldShowDiscoverInSearch(
         query.trim().length < MIN_SEARCH_QUERY_LENGTH &&
         submittedQuery.isBlank()
 
+enum class SearchAddonContentType(val storageKey: String) {
+    MOVIES("movies"),
+    SERIES("series")
+}
+
+internal fun searchAddonKey(addonId: String, addonBaseUrl: String): String =
+    "${addonId.trim()}|${addonBaseUrl.trim().trimEnd('/')}"
+
+internal fun searchAddonToggleKey(addonKey: String, contentType: SearchAddonContentType): String =
+    "$addonKey|${contentType.storageKey}"
+
+@Immutable
+data class SearchableAddonFilter(
+    val addonKey: String,
+    val addonId: String,
+    val addonName: String,
+    val addonBaseUrl: String,
+    val supportsMovies: Boolean,
+    val supportsSeries: Boolean,
+    val moviesEnabled: Boolean,
+    val seriesEnabled: Boolean
+) {
+    val supportedToggleCount: Int
+        get() = (if (supportsMovies) 1 else 0) + (if (supportsSeries) 1 else 0)
+
+    val enabledToggleCount: Int
+        get() = (if (supportsMovies && moviesEnabled) 1 else 0) +
+            (if (supportsSeries && seriesEnabled) 1 else 0)
+}
+
 @Immutable
 data class SearchUiState(
     val query: String = "",
@@ -28,6 +58,7 @@ data class SearchUiState(
     val error: String? = null,
     val catalogRows: List<CatalogRow> = emptyList(),
     val installedAddons: List<Addon> = emptyList(),
+    val searchableAddons: List<SearchableAddonFilter> = emptyList(),
     val discoverLocation: DiscoverLocation = DiscoverLocation.IN_SEARCH,
     val discoverInitialized: Boolean = false,
     val discoverLoading: Boolean = false,
@@ -48,7 +79,16 @@ data class SearchUiState(
     val posterCardCornerRadiusDp: Int = 12,
     val recentSearches: List<String> = emptyList(),
     val suggestions: List<String> = emptyList()
-)
+) {
+    val totalSearchAddonToggles: Int
+        get() = searchableAddons.sumOf { it.supportedToggleCount }
+
+    val enabledSearchAddonToggles: Int
+        get() = searchableAddons.sumOf { it.enabledToggleCount }
+
+    val hasDisabledSearchAddons: Boolean
+        get() = enabledSearchAddonToggles < totalSearchAddonToggles
+}
 
 @Immutable
 data class DiscoverCatalog(

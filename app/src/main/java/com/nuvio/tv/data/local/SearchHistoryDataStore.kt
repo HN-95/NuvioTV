@@ -27,10 +27,42 @@ class SearchHistoryDataStore @Inject constructor(
 
     private val gson = Gson()
     private val recentSearchesKey = stringPreferencesKey("recent_searches")
+    private val disabledSearchAddonTypesKey = stringPreferencesKey("disabled_search_addon_types")
 
     val recentSearches: Flow<List<String>> = profileManager.activeProfileId.flatMapLatest { profileId ->
         factory.get(profileId, FEATURE).data.map { prefs ->
             parseRecentSearches(prefs[recentSearchesKey])
+        }
+    }
+
+    val disabledSearchAddonTypes: Flow<Set<String>> = profileManager.activeProfileId.flatMapLatest { profileId ->
+        factory.get(profileId, FEATURE).data.map { prefs ->
+            parseStringSet(prefs[disabledSearchAddonTypesKey])
+        }
+    }
+
+    suspend fun setSearchAddonTypeEnabled(toggleKey: String, enabled: Boolean) {
+        val normalized = toggleKey.trim()
+        if (normalized.isEmpty()) return
+
+        store().edit { prefs ->
+            val current = parseStringSet(prefs[disabledSearchAddonTypesKey]).toMutableSet()
+            if (enabled) {
+                current.remove(normalized)
+            } else {
+                current.add(normalized)
+            }
+            if (current.isEmpty()) {
+                prefs.remove(disabledSearchAddonTypesKey)
+            } else {
+                prefs[disabledSearchAddonTypesKey] = gson.toJson(current.sorted())
+            }
+        }
+    }
+
+    suspend fun enableAllSearchAddons() {
+        store().edit { prefs ->
+            prefs.remove(disabledSearchAddonTypesKey)
         }
     }
 
@@ -87,6 +119,20 @@ class SearchHistoryDataStore @Inject constructor(
             normalizeRecentSearches(parsed)
         } catch (_: Exception) {
             emptyList()
+        }
+    }
+
+    private fun parseStringSet(raw: String?): Set<String> {
+        if (raw.isNullOrBlank()) return emptySet()
+        return try {
+            val type = object : TypeToken<List<String>>() {}.type
+            gson.fromJson<List<String>>(raw, type)
+                .orEmpty()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+        } catch (_: Exception) {
+            emptySet()
         }
     }
 

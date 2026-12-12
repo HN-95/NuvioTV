@@ -178,6 +178,7 @@ jobs:
           - Includes **Display Mode Indicator Style** option in Playback → Video settings to switch between the official side panel and a top-center **Notch Popup** (\`HD\`/\`FHD\`/\`4K\` & \`Hz\`) with a Dynamic Island-style drop-down animation
           - Includes **Player UI Style** picker in Playback → Player settings with **Official**, **Compact**, and Apple TV-inspired **Minimalist** glass styles (floating right Audio/Subtitles drawers, clock pill, pause view, and auto-sync toast)
           - Includes compact top-center **Audio Sync** and **Subtitle Sync** glass capsules that close settings panels so the full video remains unobstructed while fine-tuning delay
+          - Includes **Search Addons** filter drawer on the Search screen listing only search-capable addons with per-addon **Movies** and **Series** toggles saved per profile
           - Includes opt-in **Performance Optimizations** toggle in Playback → Player settings for reduced recomposition and smoother playback without removing features
           EOF
 

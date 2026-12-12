@@ -2271,6 +2271,19 @@
     <string name="search_no_results_title">No Results</string>
     <string name="search_no_results_subtitle">Try searching with different keywords</string>
     <string name="search_error_no_catalogs">No searchable catalogs found in installed addons</string>
+    <string name="search_error_all_addons_disabled">All search addons are disabled. Enable at least one in Addons.</string>
+    <string name="search_addons_button">Addons</string>
+    <string name="cd_search_addons_filter">Filter search addons</string>
+    <string name="search_addons_drawer_title">Search Addons</string>
+    <string name="search_addons_drawer_subtitle">Only addons supporting movie or series search are listed</string>
+    <string name="search_addons_active_count">%1$d of %2$d active</string>
+    <string name="search_addons_toggle_movies">Movies</string>
+    <string name="search_addons_toggle_series">Series</string>
+    <string name="search_addons_movies_only">Movies only</string>
+    <string name="search_addons_series_only">Series only</string>
+    <string name="search_addons_saved_per_profile">Saved per profile</string>
+    <string name="search_addons_enable_all">Enable All</string>
+    <string name="search_addons_done">Done</string>
 
     <string name="library_syncing">Syncing Trakt library\u2026</string>
     <string name="library_title">Library</string>
