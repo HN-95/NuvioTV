@@ -1599,25 +1599,43 @@ fun PlayerScreen(
                     if (!perfOpt || abs(skipClearancePx - it) > 1f) skipClearancePx = it
                 }
         )
-        PostPlayOverlay(
-            mode = postPlayOverlayMode,
-            controlsVisible = uiState.showControls,
-            blurUnwatchedEpisodes = uiState.blurUnwatchedEpisodes,
-            nextEpisodeFocusRequester = nextEpisodeFocusRequester,
-            progressBarFocusRequester = if (uiState.showControls) progressBarFocusRequester else null,
-            leftFocusRequester = if (skipButtonActuallyVisible) skipIntroFocusRequester else null,
-            onPlayNext = { viewModel.onEvent(PlayerEvent.OnPlayNextEpisode) },
-            onContinueStillWatching = { viewModel.onEvent(PlayerEvent.OnStillWatchingContinue) },
-            onDismissStillWatching = { viewModel.onEvent(PlayerEvent.OnDismissStillWatchingPrompt) },
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 26.dp, bottom = if (uiState.showControls) 122.dp else 30.dp)
-                .zIndex(2.1f)
-                .then(playerControlsDim)
-                .reportSubtitleClearance(subtitleClearanceGapPx, optimized = perfOpt) {
-                    if (!perfOpt || abs(postPlayClearancePx - it) > 1f) postPlayClearancePx = it
-                },
-        )
+        val postPlayModifier = Modifier
+            .align(Alignment.BottomEnd)
+            .padding(
+                end = 26.dp,
+                bottom = if (uiState.showControls) (if (isMinimalistUi) 118.dp else 122.dp) else 30.dp
+            )
+            .zIndex(2.1f)
+            .then(playerControlsDim)
+            .reportSubtitleClearance(subtitleClearanceGapPx, optimized = perfOpt) {
+                if (!perfOpt || abs(postPlayClearancePx - it) > 1f) postPlayClearancePx = it
+            }
+        if (isMinimalistUi) {
+            MinimalistPostPlayOverlay(
+                mode = postPlayOverlayMode,
+                controlsVisible = uiState.showControls,
+                nextEpisodeFocusRequester = nextEpisodeFocusRequester,
+                progressBarFocusRequester = if (uiState.showControls) progressBarFocusRequester else null,
+                leftFocusRequester = if (skipButtonActuallyVisible) skipIntroFocusRequester else null,
+                onPlayNext = { viewModel.onEvent(PlayerEvent.OnPlayNextEpisode) },
+                onContinueStillWatching = { viewModel.onEvent(PlayerEvent.OnStillWatchingContinue) },
+                onDismissStillWatching = { viewModel.onEvent(PlayerEvent.OnDismissStillWatchingPrompt) },
+                modifier = postPlayModifier
+            )
+        } else {
+            PostPlayOverlay(
+                mode = postPlayOverlayMode,
+                controlsVisible = uiState.showControls,
+                blurUnwatchedEpisodes = uiState.blurUnwatchedEpisodes,
+                nextEpisodeFocusRequester = nextEpisodeFocusRequester,
+                progressBarFocusRequester = if (uiState.showControls) progressBarFocusRequester else null,
+                leftFocusRequester = if (skipButtonActuallyVisible) skipIntroFocusRequester else null,
+                onPlayNext = { viewModel.onEvent(PlayerEvent.OnPlayNextEpisode) },
+                onContinueStillWatching = { viewModel.onEvent(PlayerEvent.OnStillWatchingContinue) },
+                onDismissStillWatching = { viewModel.onEvent(PlayerEvent.OnDismissStillWatchingPrompt) },
+                modifier = postPlayModifier
+            )
+        }
 
         // Parental guide overlay (shows when video first starts playing)
         ParentalGuideOverlay(

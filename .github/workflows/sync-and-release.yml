@@ -59,10 +59,10 @@ jobs:
             git merge -X ours upstream/dev --no-edit
 
             # Take upstream's latest app/build.gradle.kts so new dependencies, tasks, and version bumps are always included,
-            # then re-apply our fork's GITHUB_OWNER and v7a/v8a ABI split settings:
+            # then re-apply our fork's GITHUB_OWNER and v7a-only ABI split settings:
             git checkout upstream/dev -- app/build.gradle.kts
             sed -i 's/buildConfigField("String", "GITHUB_OWNER", "\\"NuvioMedia\\"")/buildConfigField("String", "GITHUB_OWNER", "\\"HN-95\\"")/g' app/build.gradle.kts
-            sed -i 's/include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")/include("armeabi-v7a", "arm64-v8a")/g' app/build.gradle.kts
+            sed -i 's/include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")/include("armeabi-v7a")/g' app/build.gradle.kts
             sed -i 's/isUniversalApk = true/isUniversalApk = false/g' app/build.gradle.kts
 
             # Keep our sync-and-release.yml intact
@@ -151,7 +151,7 @@ jobs:
             python3 native/usenet/scripts/check_prebuilts.py
           fi
 
-      - name: Build Full Release APKs (v7a and v8a)
+      - name: Build Full Release APK (armeabi-v7a)
         if: steps.sync.outputs.should_release == 'true'
         run: ./gradlew :app:assembleFullRelease --stacktrace
 

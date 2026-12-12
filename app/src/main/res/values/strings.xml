@@ -828,6 +828,10 @@
     <string name="player_minimalist_pause_action">Pause</string>
     <string name="player_minimalist_play_action">Play</string>
     <string name="player_minimalist_cast_label">Cast</string>
+    <string name="player_minimalist_up_next">UP NEXT</string>
+    <string name="player_minimalist_play_now">Play Now</string>
+    <string name="player_minimalist_still_watching_short">STILL WATCHING?</string>
+    <string name="player_minimalist_continue_action">Continue</string>
     <string name="playback_performance_optimizations">Performance Optimizations</string>
     <string name="playback_performance_optimizations_sub">Reduce UI recomposition, GPU layers, and background polling during playback without removing features.</string>
     <string name="player_audio_tab_tracks">Tracks</string>

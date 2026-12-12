@@ -7,6 +7,7 @@ package com.nuvio.tv.ui.screens.player
 
 import android.text.format.DateFormat
 import android.view.KeyEvent
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -18,13 +19,16 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -70,6 +74,7 @@ import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Info
@@ -91,6 +96,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,6 +109,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.FocusRequester.Companion.Cancel
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -112,6 +119,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
@@ -4228,6 +4237,532 @@ private fun MinimalistClockCapsulePreview() {
                 currentTimeText = "10:03 AM",
                 endTimeText = "10:16 AM"
             )
+        }
+    }
+}
+
+// =============================================================================
+// 10. Minimalist Floating Next Episode Capsule (Style 2 — Ultra-Minimalist Pill)
+// =============================================================================
+
+@Composable
+internal fun MinimalistPostPlayOverlay(
+    mode: PostPlayMode?,
+    controlsVisible: Boolean,
+    nextEpisodeFocusRequester: FocusRequester,
+    progressBarFocusRequester: FocusRequester?,
+    leftFocusRequester: FocusRequester?,
+    onPlayNext: () -> Unit,
+    onContinueStillWatching: () -> Unit,
+    onDismissStillWatching: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val slideRtl = isRtlLayout()
+    val transition = updateTransition(targetState = mode, label = "MinimalistPostPlayMode")
+
+    transition.AnimatedVisibility(
+        visible = { it != null },
+        enter = slideInHorizontally(
+            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+            initialOffsetX = { (it / 2).towardEnd(slideRtl) }
+        ) + fadeIn(animationSpec = tween(durationMillis = 200)),
+        exit = slideOutHorizontally(
+            animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+            targetOffsetX = { (it / 2).towardEnd(slideRtl) }
+        ) + fadeOut(animationSpec = tween(durationMillis = 150)),
+        modifier = modifier
+    ) {
+        transition.AnimatedContent(
+            transitionSpec = {
+                fadeIn(animationSpec = tween(NuvioMotion.tokens.durations.fast)) togetherWith
+                    fadeOut(animationSpec = tween(120))
+            },
+            contentKey = { it?.let { current -> current::class } }
+        ) { current ->
+            when (current) {
+                is PostPlayMode.AutoPlay -> MinimalistAutoPlayCapsule(
+                    mode = current,
+                    controlsVisible = controlsVisible,
+                    nextEpisodeFocusRequester = nextEpisodeFocusRequester,
+                    progressBarFocusRequester = progressBarFocusRequester,
+                    leftFocusRequester = leftFocusRequester,
+                    onPlayNext = onPlayNext
+                )
+                is PostPlayMode.StillWatching -> MinimalistStillWatchingCapsule(
+                    mode = current,
+                    onContinue = onContinueStillWatching,
+                    onDismiss = onDismissStillWatching
+                )
+                null -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+private fun MinimalistAutoPlayCapsule(
+    mode: PostPlayMode.AutoPlay,
+    controlsVisible: Boolean,
+    nextEpisodeFocusRequester: FocusRequester,
+    progressBarFocusRequester: FocusRequester?,
+    leftFocusRequester: FocusRequester?,
+    onPlayNext: () -> Unit
+) {
+    val context = LocalContext.current
+    val nextEpisode = mode.nextEpisode
+    val isPlayable = nextEpisode.hasAired
+
+    var placedFocused by remember(nextEpisode.videoId, controlsVisible) { mutableStateOf(false) }
+    var isFocused by remember { mutableStateOf(false) }
+    var maxCountdownSec by remember(nextEpisode.videoId) { mutableIntStateOf(0) }
+    val countdownSec = mode.countdownSec
+    if (countdownSec != null && countdownSec > maxCountdownSec) {
+        maxCountdownSec = countdownSec
+    }
+
+    val episodeCode = if (nextEpisode.isOtherType) {
+        null
+    } else {
+        stringResource(R.string.season_episode_format, nextEpisode.season, nextEpisode.episode)
+    }
+    val episodeTitle = remember(context, nextEpisode.title) {
+        nextEpisode.title.localizeEpisodeTitle(context)
+    }
+    val upNextLabel = stringResource(R.string.player_minimalist_up_next)
+
+    Card(
+        onClick = { if (isPlayable) onPlayNext() },
+        shape = CardDefaults.shape(MinimalistCapsuleShape),
+        colors = CardDefaults.colors(
+            containerColor = Color.Transparent,
+            focusedContainerColor = Color.Transparent
+        ),
+        border = CardDefaults.border(
+            border = Border(
+                border = BorderStroke(1.dp, MinimalistGlassBorder),
+                shape = MinimalistCapsuleShape
+            ),
+            focusedBorder = Border(
+                border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.62f)),
+                shape = MinimalistCapsuleShape
+            )
+        ),
+        scale = CardDefaults.scale(focusedScale = 1.02f, pressedScale = 0.99f),
+        modifier = Modifier
+            .widthIn(min = 248.dp, max = 432.dp)
+            .onFocusChanged { isFocused = it.isFocused }
+            .focusRequester(nextEpisodeFocusRequester)
+            .onPlaced {
+                if (!controlsVisible && !placedFocused) {
+                    placedFocused = true
+                    runCatching { nextEpisodeFocusRequester.requestFocus() }
+                }
+            }
+            .then(
+                if (progressBarFocusRequester != null || leftFocusRequester != null) {
+                    Modifier.focusProperties {
+                        progressBarFocusRequester?.let { down = it }
+                        leftFocusRequester?.let { left = it }
+                    }
+                } else {
+                    Modifier
+                }
+            )
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(MinimalistCapsuleShape)
+                .background(MinimalistCapsuleBrush)
+                .drawWithContent {
+                    drawContent()
+                    val inset = 22.dp.toPx().coerceAtMost(size.width * 0.2f)
+                    drawLine(
+                        color = MinimalistGlassTopHighlight,
+                        start = Offset(x = inset, y = 1.dp.toPx()),
+                        end = Offset(x = size.width - inset, y = 1.dp.toPx()),
+                        strokeWidth = 0.75.dp.toPx()
+                    )
+                }
+                .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            MinimalistPlayCountdownBadge(
+                isPlayable = isPlayable,
+                isSearching = mode.searching,
+                countdownSec = countdownSec,
+                maxCountdownSec = maxCountdownSec
+            )
+
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .padding(end = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    val eyebrowPrefix = listOfNotNull(
+                        upNextLabel,
+                        episodeCode
+                    ).joinToString(" · ")
+                    Text(
+                        text = eyebrowPrefix,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.9.sp
+                        ),
+                        color = MinimalistTertiaryInk,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    when {
+                        !isPlayable && !nextEpisode.unairedMessage.isNullOrBlank() -> {
+                            Text(
+                                text = "· ${nextEpisode.unairedMessage}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = MinimalistSecondaryInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        mode.searching -> {
+                            Text(
+                                text = "· ${stringResource(R.string.next_episode_finding_source)}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = MinimalistAccentSky,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        countdownSec != null -> {
+                            Text(
+                                text = "· ${countdownSec}s".keepLtr(),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = MinimalistAccentSky,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = episodeTitle,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = MinimalistPrimaryInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .clip(MinimalistCapsuleShape)
+                    .background(
+                        when {
+                            !isPlayable -> Color.White.copy(alpha = 0.08f)
+                            isFocused -> Color.White.copy(alpha = 0.22f)
+                            else -> Color.White.copy(alpha = 0.13f)
+                        }
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = Color.White.copy(
+                            alpha = when {
+                                !isPlayable -> 0.12f
+                                isFocused -> 0.42f
+                                else -> 0.22f
+                            }
+                        ),
+                        shape = MinimalistCapsuleShape
+                    )
+                    .padding(horizontal = 13.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (isPlayable) {
+                        stringResource(R.string.player_minimalist_play_now)
+                    } else {
+                        stringResource(R.string.next_episode_unaired)
+                    },
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = if (isPlayable) MinimalistPrimaryInk else MinimalistTertiaryInk,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MinimalistPlayCountdownBadge(
+    isPlayable: Boolean,
+    isSearching: Boolean,
+    countdownSec: Int?,
+    maxCountdownSec: Int
+) {
+    val targetFraction = when {
+        countdownSec != null && maxCountdownSec > 0 ->
+            (countdownSec.toFloat() / maxCountdownSec.toFloat()).coerceIn(0f, 1f)
+        else -> 0f
+    }
+    val animatedFraction by animateFloatAsState(
+        targetValue = targetFraction,
+        animationSpec = tween(durationMillis = 320, easing = LinearEasing),
+        label = "minimalistNextEpisodeRing"
+    )
+    val spinTransition = rememberInfiniteTransition(label = "minimalistNextEpisodeSearchSpin")
+    val spinAngle by spinTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1100, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "minimalistNextEpisodeSpinAngle"
+    )
+
+    Box(
+        modifier = Modifier.size(38.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val strokePx = 2.2.dp.toPx()
+            val inset = strokePx / 2f
+            val arcSize = Size(size.width - strokePx, size.height - strokePx)
+            val topLeft = Offset(inset, inset)
+
+            drawArc(
+                color = Color.White.copy(alpha = 0.16f),
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = strokePx)
+            )
+
+            when {
+                isSearching -> {
+                    drawArc(
+                        color = MinimalistAccentSky,
+                        startAngle = spinAngle - 90f,
+                        sweepAngle = 100f,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                    )
+                }
+                countdownSec != null && maxCountdownSec > 0 -> {
+                    drawArc(
+                        color = MinimalistAccentSky,
+                        startAngle = -90f,
+                        sweepAngle = 360f * animatedFraction,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                    )
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(
+                    if (isPlayable) MinimalistWhitePillFill else Color.White.copy(alpha = 0.14f)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.PlayArrow,
+                contentDescription = null,
+                tint = if (isPlayable) MinimalistDarkInk else MinimalistTertiaryInk,
+                modifier = Modifier.size(17.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MinimalistStillWatchingCapsule(
+    mode: PostPlayMode.StillWatching,
+    onContinue: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val continueFocusRequester = remember { FocusRequester() }
+    val exitFocusRequester = remember { FocusRequester() }
+    var continueFocused by remember { mutableStateOf(false) }
+    var exitButtonFocused by remember { mutableStateOf(false) }
+
+    val nextEpisode = mode.nextEpisode
+    val episodeCode = if (nextEpisode.isOtherType) {
+        null
+    } else {
+        stringResource(R.string.season_episode_format, nextEpisode.season, nextEpisode.episode)
+    }
+    val localizedTitle = remember(context, nextEpisode.title) {
+        nextEpisode.title.localizeEpisodeTitle(context)
+    }
+    val episodeLine = if (episodeCode != null) "$episodeCode · $localizedTitle" else localizedTitle
+    val isRtl = isRtlLayout()
+
+    Row(
+        modifier = Modifier
+            .widthIn(min = 260.dp, max = 448.dp)
+            .minimalistGlassSurface(shape = MinimalistCapsuleShape, brush = MinimalistCapsuleBrush)
+            .padding(start = 18.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Column(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.player_minimalist_still_watching_short),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.9.sp
+                    ),
+                    color = MinimalistTertiaryInk,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                mode.countdownSec?.let { seconds ->
+                    Text(
+                        text = "· ${seconds}s".keepLtr(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = MinimalistAccentSky,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+            Text(
+                text = episodeLine,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = MinimalistPrimaryInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Card(
+            onClick = onContinue,
+            shape = CardDefaults.shape(MinimalistCapsuleShape),
+            colors = CardDefaults.colors(
+                containerColor = MinimalistWhitePillFill,
+                focusedContainerColor = Color.White
+            ),
+            border = CardDefaults.border(
+                border = Border(border = BorderStroke(1.dp, Color.Transparent), shape = MinimalistCapsuleShape),
+                focusedBorder = Border(border = BorderStroke(2.dp, MinimalistAccentSky), shape = MinimalistCapsuleShape)
+            ),
+            scale = CardDefaults.scale(focusedScale = 1.05f, pressedScale = 0.97f),
+            modifier = Modifier
+                .focusRequester(continueFocusRequester)
+                .onPlaced {
+                    if (!continueFocused) {
+                        continueFocused = true
+                        runCatching { continueFocusRequester.requestFocus() }
+                    }
+                }
+                .focusProperties {
+                    if (isRtl) left = exitFocusRequester else right = exitFocusRequester
+                    if (isRtl) right = Cancel else left = Cancel
+                }
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = null,
+                    tint = MinimalistDarkInk,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = stringResource(R.string.player_minimalist_continue_action),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = MinimalistDarkInk,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+
+        Card(
+            onClick = onDismiss,
+            shape = CardDefaults.shape(CircleShape),
+            colors = CardDefaults.colors(
+                containerColor = Color.White.copy(alpha = 0.10f),
+                focusedContainerColor = MinimalistWhitePillFill
+            ),
+            border = CardDefaults.border(
+                border = Border(border = BorderStroke(1.dp, Color.White.copy(alpha = 0.20f)), shape = CircleShape),
+                focusedBorder = Border(border = BorderStroke(1.5.dp, Color.White), shape = CircleShape)
+            ),
+            scale = CardDefaults.scale(focusedScale = 1.08f, pressedScale = 0.96f),
+            modifier = Modifier
+                .size(32.dp)
+                .onFocusChanged { exitButtonFocused = it.isFocused }
+                .focusRequester(exitFocusRequester)
+                .focusProperties {
+                    if (isRtl) right = continueFocusRequester else left = continueFocusRequester
+                    if (isRtl) left = Cancel else right = Cancel
+                }
+        ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = stringResource(R.string.still_watching_exit),
+                    tint = if (exitButtonFocused) MinimalistDarkInk else MinimalistSecondaryInk,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
     }
 }
