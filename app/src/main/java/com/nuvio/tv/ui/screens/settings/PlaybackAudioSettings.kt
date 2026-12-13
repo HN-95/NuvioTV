@@ -38,6 +38,21 @@ internal fun PlaybackAudioSection(
         enabled = enabled,
         onClick = { onOpenDialog(PlaybackDialog.SECONDARY_AUDIO_LANGUAGE) }
     )
+    SettingsToggleRow(
+        title = stringResource(R.string.audio_show_only_preferred_languages),
+        subtitle = stringResource(
+            if (settings.hasPreferredAudioLanguage) {
+                R.string.audio_show_only_preferred_languages_desc
+            } else {
+                R.string.audio_show_only_preferred_languages_needs_language
+            }
+        ),
+        checked = settings.filtersAudioToPreferredLanguages,
+        onToggle = {
+            onUpdate { setAudioShowOnlyPreferredLanguages(!settings.filtersAudioToPreferredLanguages) }
+        },
+        enabled = enabled && settings.hasPreferredAudioLanguage
+    )
 
     if (isExoEngine) {
         SettingsToggleRow(

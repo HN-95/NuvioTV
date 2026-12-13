@@ -145,6 +145,11 @@ private fun isSubtitleLanguageChoice(language: String?): Boolean {
     return normalized != "none" && normalized != SUBTITLE_LANGUAGE_FORCED
 }
 
+private fun isAudioLanguageChoice(language: String?): Boolean {
+    val normalized = language?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return false
+    return normalized != AudioLanguageOption.DEFAULT && normalized != "none"
+}
+
 /**
  * Data class representing subtitle style settings
  */
@@ -370,6 +375,7 @@ data class PlayerSettings(
     val rememberAudioDelayPerDevice: Boolean = true,
     val preferredAudioLanguage: String = AudioLanguageOption.DEVICE,
     val secondaryPreferredAudioLanguage: String? = null,
+    val audioShowOnlyPreferredLanguages: Boolean = false,
     val loadingOverlayEnabled: Boolean = true,
     val showPlayerLoadingStatus: Boolean = true,
     val playbackIssueReportsEnabled: Boolean = false,
@@ -454,6 +460,13 @@ data class PlayerSettings(
     // Nuvio ExoPlayer Performance Mode
     val nuvioPerformanceModeEnabled: Boolean = DEFAULT_NUVIO_PERFORMANCE_MODE_ENABLED
 ) {
+    val hasPreferredAudioLanguage: Boolean
+        get() = isAudioLanguageChoice(preferredAudioLanguage) ||
+            isAudioLanguageChoice(secondaryPreferredAudioLanguage)
+
+    val filtersAudioToPreferredLanguages: Boolean
+        get() = audioShowOnlyPreferredLanguages && hasPreferredAudioLanguage
+
     /** Prefer FFmpeg/extension audio decoder (EXTENSION_RENDERER_MODE_PREFER). */
     val isPreferAppDecoder: Boolean
         get() = decoderPriority == 2
@@ -732,6 +745,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val rememberAudioDelayPerDeviceKey = booleanPreferencesKey("remember_audio_delay_per_device")
     private val preferredAudioLanguageKey = stringPreferencesKey("preferred_audio_language")
     private val secondaryPreferredAudioLanguageKey = stringPreferencesKey("secondary_preferred_audio_language")
+    private val audioShowOnlyPreferredLanguagesKey = booleanPreferencesKey("audio_show_only_preferred_languages")
     private val loadingOverlayEnabledKey = booleanPreferencesKey("loading_overlay_enabled")
     private val showPlayerLoadingStatusKey = booleanPreferencesKey("show_player_loading_status")
     private val playbackIssueReportsEnabledKey = booleanPreferencesKey("playback_issue_reports_enabled")
@@ -1157,6 +1171,7 @@ class PlayerSettingsDataStore @Inject constructor(
                 ),
                 secondaryPreferredAudioLanguage = prefs[secondaryPreferredAudioLanguageKey]
                     ?.let(::normalizeSecondaryAudioLanguageCode),
+                audioShowOnlyPreferredLanguages = prefs[audioShowOnlyPreferredLanguagesKey] ?: false,
                 loadingOverlayEnabled = prefs[loadingOverlayEnabledKey] ?: true,
                 showPlayerLoadingStatus = prefs[showPlayerLoadingStatusKey] ?: true,
                 playbackIssueReportsEnabled = prefs[playbackIssueReportsEnabledKey] ?: false,
@@ -1521,7 +1536,15 @@ class PlayerSettingsDataStore @Inject constructor(
     }
 
     suspend fun setPreferredAudioLanguage(language: String) {
-        store().edit { it[preferredAudioLanguageKey] = normalizeSelectableLanguageCode(language.ifBlank { AudioLanguageOption.DEVICE }) }
+        store().edit { prefs ->
+            val normalizedLanguage = normalizeSelectableLanguageCode(language.ifBlank { AudioLanguageOption.DEVICE })
+            prefs[preferredAudioLanguageKey] = normalizedLanguage
+            if (!isAudioLanguageChoice(normalizedLanguage) &&
+                !isAudioLanguageChoice(prefs[secondaryPreferredAudioLanguageKey])
+            ) {
+                prefs[audioShowOnlyPreferredLanguagesKey] = false
+            }
+        }
     }
 
     suspend fun setSecondaryPreferredAudioLanguage(language: String?) {
@@ -1529,6 +1552,20 @@ class PlayerSettingsDataStore @Inject constructor(
             val normalizedLanguage = language?.takeIf { it.isNotBlank() }?.let(::normalizeSecondaryAudioLanguageCode)
             if (normalizedLanguage != null) prefs[secondaryPreferredAudioLanguageKey] = normalizedLanguage
             else prefs.remove(secondaryPreferredAudioLanguageKey)
+            if (!isAudioLanguageChoice(prefs[preferredAudioLanguageKey] ?: AudioLanguageOption.DEVICE) &&
+                !isAudioLanguageChoice(normalizedLanguage)
+            ) {
+                prefs[audioShowOnlyPreferredLanguagesKey] = false
+            }
+        }
+    }
+
+    suspend fun setAudioShowOnlyPreferredLanguages(enabled: Boolean) {
+        store().edit { prefs ->
+            val preferred = prefs[preferredAudioLanguageKey] ?: AudioLanguageOption.DEVICE
+            val secondary = prefs[secondaryPreferredAudioLanguageKey]
+            prefs[audioShowOnlyPreferredLanguagesKey] = enabled &&
+                (isAudioLanguageChoice(preferred) || isAudioLanguageChoice(secondary))
         }
     }
 

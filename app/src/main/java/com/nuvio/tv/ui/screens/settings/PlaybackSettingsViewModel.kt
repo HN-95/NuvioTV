@@ -177,6 +177,10 @@ class PlaybackSettingsViewModel @Inject constructor(
         playerSettingsDataStore.setSecondaryPreferredAudioLanguage(language)
     }
 
+    suspend fun setAudioShowOnlyPreferredLanguages(enabled: Boolean) {
+        playerSettingsDataStore.setAudioShowOnlyPreferredLanguages(enabled)
+    }
+
     suspend fun setLoadingOverlayEnabled(enabled: Boolean) {
         playerSettingsDataStore.setLoadingOverlayEnabled(enabled)
     }

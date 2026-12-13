@@ -112,6 +112,8 @@ data class PlayerUiState(
     val isServerStream: Boolean = false,
     val subtitleTracks: List<TrackInfo> = emptyList(),
     val selectedAudioTrackIndex: Int = -1,
+    val showOnlyPreferredAudioLanguages: Boolean = false,
+    val resolvedPreferredAudioLanguages: List<String> = emptyList(),
     val selectedSubtitleTrackIndex: Int = -1,
     /** The file's chapters, sorted; empty when it has fewer than two or chapters are turned off. */
     val chapters: List<PlayerChapter> = emptyList(),

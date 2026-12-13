@@ -309,6 +309,8 @@ internal fun PlayerRuntimeController.initializePlayer(
                     aspectMode = deviceAspectMode,
                     tunneledSurfaceFill = tunneledSurfaceFill,
                     playbackIssueReportsEnabled = playerSettings.playbackIssueReportsEnabled,
+                    showOnlyPreferredAudioLanguages = playerSettings.filtersAudioToPreferredLanguages,
+                    resolvedPreferredAudioLanguages = preferredAudioLanguages,
                     tunnelingEnabled = tunnelingActive &&
                             effectiveInternalPlayerEngine != InternalPlayerEngine.MVP_PLAYER
                 )

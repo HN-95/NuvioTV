@@ -2389,6 +2389,8 @@ fun PlayerScreen(
                 },
                 onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
                 onRegisterBackInterceptor = { minimalistBackInterceptor = it },
+                showOnlyPreferredLanguages = uiState.showOnlyPreferredAudioLanguages,
+                preferredLanguages = uiState.resolvedPreferredAudioLanguages,
                 contentBrightness = overlayContentBrightness,
                 modifier = Modifier
                     .fillMaxSize()
@@ -2419,6 +2421,8 @@ fun PlayerScreen(
                 },
                 onNightModeChange = { viewModel.onEvent(PlayerEvent.OnSetNightMode(it)) },
                 onDismiss = { viewModel.onEvent(PlayerEvent.OnDismissTransientOverlay) },
+                showOnlyPreferredLanguages = uiState.showOnlyPreferredAudioLanguages,
+                preferredLanguages = uiState.resolvedPreferredAudioLanguages,
                 compactMode = uiState.compactPlayerOverlaysEnabled,
                 contentBrightness = overlayContentBrightness,
                 modifier = Modifier

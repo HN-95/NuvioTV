@@ -2010,11 +2010,33 @@ internal fun MinimalistAudioDrawer(
     onPersistAmplificationChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     onRegisterBackInterceptor: ((() -> Boolean)?) -> Unit,
+    showOnlyPreferredLanguages: Boolean = false,
+    preferredLanguages: List<String> = emptyList(),
     contentBrightness: Float = 1f,
     modifier: Modifier = Modifier
 ) {
     var showTuningView by remember(visible) { mutableStateOf(false) }
+    var showAllTracksForSession by remember(visible) { mutableStateOf(false) }
     val hasTuningOptions = isAmplificationAvailable || isCenterMixAvailable || isNightModeAvailable
+    val visibleTracks = remember(
+        tracks,
+        selectedIndex,
+        showOnlyPreferredLanguages,
+        preferredLanguages,
+        showAllTracksForSession
+    ) {
+        if (showAllTracksForSession) {
+            tracks
+        } else {
+            filterAudioTracksToPreferredLanguages(
+                tracks = tracks,
+                selectedIndex = selectedIndex,
+                preferredLanguages = preferredLanguages,
+                enabled = showOnlyPreferredLanguages
+            )
+        }
+    }
+    val hiddenTrackCount = (tracks.size - visibleTracks.size).coerceAtLeast(0)
 
     DisposableEffect(visible, showTuningView) {
         if (visible && showTuningView) {
@@ -2059,8 +2081,10 @@ internal fun MinimalistAudioDrawer(
             ) {
                 if (!showTuningView) {
                     MinimalistAudioTracksPage(
-                        tracks = tracks,
+                        tracks = visibleTracks,
                         selectedIndex = selectedIndex,
+                        hiddenTrackCount = hiddenTrackCount,
+                        onShowAllTracks = { showAllTracksForSession = true },
                         audioDelayMs = audioDelayMs,
                         hasTuningOptions = hasTuningOptions,
                         audioAmplificationDb = audioAmplificationDb,
@@ -2094,6 +2118,8 @@ internal fun MinimalistAudioDrawer(
 private fun MinimalistAudioTracksPage(
     tracks: List<TrackInfo>,
     selectedIndex: Int,
+    hiddenTrackCount: Int,
+    onShowAllTracks: () -> Unit,
     audioDelayMs: Int,
     hasTuningOptions: Boolean,
     audioAmplificationDb: Int,
@@ -2164,6 +2190,19 @@ private fun MinimalistAudioTracksPage(
                         focusRequester = if (isInitialFocus) initialFocusRequester else null,
                         onClick = { onTrackSelected(track.index) }
                     )
+                }
+                if (hiddenTrackCount > 0) {
+                    item(key = "show_all_audio_tracks") {
+                        MinimalistDrawerRow(
+                            title = stringResource(R.string.audio_show_all_tracks),
+                            subtitle = null,
+                            isSelected = false,
+                            trailingText = "+$hiddenTrackCount",
+                            trailingTextColor = MinimalistSecondaryInk,
+                            showChevron = false,
+                            onClick = onShowAllTracks
+                        )
+                    }
                 }
             }
             MinimalistVerticalScrollTrack(

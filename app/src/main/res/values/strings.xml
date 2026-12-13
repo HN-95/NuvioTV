@@ -935,6 +935,10 @@
     <string name="audio_lang_original">Original language</string>
     <string name="audio_lang_original_hint">Requires TMDB enrichment to be enabled</string>
     <string name="audio_preferred_lang">Preferred Audio Language</string>
+    <string name="audio_show_only_preferred_languages">Show Only Preferred Languages</string>
+    <string name="audio_show_only_preferred_languages_desc">Hide all other audio languages from selection list</string>
+    <string name="audio_show_only_preferred_languages_needs_language">Choose a preferred or secondary audio language first</string>
+    <string name="audio_show_all_tracks">Show all tracks</string>
     <string name="audio_skip_silence">Skip Silence</string>
     <string name="audio_skip_silence_sub">Skip silent portions of audio during playback</string>
     <string name="audio_night_mode">Night Mode</string>

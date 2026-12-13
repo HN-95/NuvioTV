@@ -63,8 +63,25 @@ internal fun PlayerRuntimeController.applyMetaDetails(meta: Meta) {
     metaGenres = meta.genres
     metaCountry = meta.country
     // Fill in content language from meta if not provided via navigation args.
+    var updatedPreferredAudioLanguages: List<String>? = null
     if (contentLanguage == null) {
-        contentLanguage = meta.resolveContentLanguage()
+        val metaLanguage = meta.resolveContentLanguage()
+        contentLanguage = metaLanguage
+        if (metaLanguage != null && hasObservedPlayerSettings) {
+            val settings = currentPlayerSettingsForReport
+            if (settings.preferredAudioLanguage == AudioLanguageOption.ORIGINAL) {
+                val resolved = resolvePreferredAudioLanguages(
+                    preferredAudioLanguage = settings.preferredAudioLanguage,
+                    secondaryPreferredAudioLanguage = settings.secondaryPreferredAudioLanguage,
+                    deviceLanguages = resolveDeviceAudioLanguages(),
+                    contentOriginalLanguage = metaLanguage
+                )
+                if (resolved.isNotEmpty()) {
+                    mpvPreferredAudioLanguages = resolved
+                    updatedPreferredAudioLanguages = resolved
+                }
+            }
+        }
     }
     val description = resolveDescription(meta)
 
@@ -73,6 +90,7 @@ internal fun PlayerRuntimeController.applyMetaDetails(meta: Meta) {
         state.copy(
             description = description ?: state.description,
             castMembers = if (meta.castMembers.isNotEmpty()) meta.castMembers else state.castMembers,
+            resolvedPreferredAudioLanguages = updatedPreferredAudioLanguages ?: state.resolvedPreferredAudioLanguages,
             isNextEpisodeMetadataResolved = true
         )
     }
@@ -185,29 +203,32 @@ private suspend fun PlayerRuntimeController.enrichDescriptionFromTmdb(id: String
         val tmdbLang = normalizeLanguageCode(enrichment.language)
         if (tmdbLang != null) {
             contentLanguage = tmdbLang
+            val playerSettings = playerSettingsDataStore.playerSettings.first()
+            val resolved = resolvePreferredAudioLanguages(
+                preferredAudioLanguage = playerSettings.preferredAudioLanguage,
+                secondaryPreferredAudioLanguage = playerSettings.secondaryPreferredAudioLanguage,
+                deviceLanguages = resolveDeviceAudioLanguages(),
+                contentOriginalLanguage = tmdbLang
+            )
             val hasUserAudioSelection = persistedTrackPreference?.audio != null
-            if (!hasUserAudioSelection) {
-                val playerSettings = playerSettingsDataStore.playerSettings.first()
-                if (playerSettings.preferredAudioLanguage == AudioLanguageOption.ORIGINAL) {
-                    val resolved = resolvePreferredAudioLanguages(
-                        preferredAudioLanguage = playerSettings.preferredAudioLanguage,
-                        secondaryPreferredAudioLanguage = playerSettings.secondaryPreferredAudioLanguage,
-                        deviceLanguages = resolveDeviceAudioLanguages(),
-                        contentOriginalLanguage = tmdbLang
-                    )
-                    if (resolved.isNotEmpty()) {
-                        _exoPlayer?.let { player ->
-                            player.trackSelectionParameters = player.trackSelectionParameters
-                                .buildUpon()
-                                .setPreferredAudioLanguages(*resolved.toTypedArray())
-                                .build()
-                        }
-                        if (isUsingMpvEngine()) {
-                            mpvPreferredAudioLanguages = resolved
-                            mpvView?.applyAudioLanguagePreferences(resolved)
-                        }
+            if (!hasUserAudioSelection && playerSettings.preferredAudioLanguage == AudioLanguageOption.ORIGINAL) {
+                if (resolved.isNotEmpty()) {
+                    _exoPlayer?.let { player ->
+                        player.trackSelectionParameters = player.trackSelectionParameters
+                            .buildUpon()
+                            .setPreferredAudioLanguages(*resolved.toTypedArray())
+                            .build()
+                    }
+                    if (isUsingMpvEngine()) {
+                        mpvPreferredAudioLanguages = resolved
+                        mpvView?.applyAudioLanguagePreferences(resolved)
                     }
                 }
+            } else if (playerSettings.preferredAudioLanguage == AudioLanguageOption.ORIGINAL && resolved.isNotEmpty()) {
+                mpvPreferredAudioLanguages = resolved
+            }
+            if (resolved != _uiState.value.resolvedPreferredAudioLanguages) {
+                _uiState.update { it.copy(resolvedPreferredAudioLanguages = resolved) }
             }
         }
     }

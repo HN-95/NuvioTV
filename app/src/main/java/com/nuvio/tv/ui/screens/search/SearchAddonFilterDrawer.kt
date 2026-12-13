@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -54,8 +55,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -261,6 +265,7 @@ internal fun SearchAddonFilterDrawer(
                 .align(Alignment.CenterEnd)
                 .padding(top = 18.dp, end = 18.dp, bottom = 18.dp)
         ) {
+            val focusManager = LocalFocusManager.current
             Column(
                 modifier = Modifier
                     .width(DrawerWidth)
@@ -271,15 +276,19 @@ internal fun SearchAddonFilterDrawer(
                         onExit = { cancelFocusChange() }
                     }
                     .onKeyEvent { keyEvent ->
-                        // Consume directional keys that weren't handled by child focus moves
-                        // so DPAD_LEFT/UP/DOWN never bubble to MainActivity's sidebar or pill.
-                        when (keyEvent.key) {
-                            Key.DirectionLeft,
-                            Key.DirectionRight,
-                            Key.DirectionUp,
-                            Key.DirectionDown -> true
-                            else -> false
+                        if (keyEvent.type != KeyEventType.KeyDown) return@onKeyEvent false
+                        // Explicitly perform Compose focus traversal inside the drawer and
+                        // consume the directional key so DPAD_LEFT/UP/DOWN never bubble to
+                        // MainActivity's sidebar or floating pill handler.
+                        val direction = when (keyEvent.key) {
+                            Key.DirectionLeft -> FocusDirection.Left
+                            Key.DirectionRight -> FocusDirection.Right
+                            Key.DirectionUp -> FocusDirection.Up
+                            Key.DirectionDown -> FocusDirection.Down
+                            else -> return@onKeyEvent false
                         }
+                        focusManager.moveFocus(direction)
+                        true
                     }
                     .focusGroup()
                     .dpadRepeatThrottle()

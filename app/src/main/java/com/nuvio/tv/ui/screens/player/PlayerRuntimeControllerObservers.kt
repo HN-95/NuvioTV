@@ -388,6 +388,13 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
                 else -> currentState.centerMixLevelDb
             }
 
+            val resolvedAudioLanguages = resolvePreferredAudioLanguages(
+                preferredAudioLanguage = settings.preferredAudioLanguage,
+                secondaryPreferredAudioLanguage = settings.secondaryPreferredAudioLanguage,
+                deviceLanguages = resolveDeviceAudioLanguages(),
+                contentOriginalLanguage = contentLanguage
+            )
+
             _uiState.update { state ->
                 val shouldShowOverlay = when {
                     !settings.loadingOverlayEnabled -> false
@@ -398,6 +405,8 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
                 state.copy(
                     subtitleStyle = settings.subtitleStyle,
                     assSubtitleStyle = settings.assSubtitleStyle,
+                    showOnlyPreferredAudioLanguages = settings.filtersAudioToPreferredLanguages,
+                    resolvedPreferredAudioLanguages = resolvedAudioLanguages,
                     loadingOverlayEnabled = settings.loadingOverlayEnabled,
                     showPlayerLoadingStatus = settings.showPlayerLoadingStatus,
                     playbackIssueReportsEnabled = settings.playbackIssueReportsEnabled,
@@ -518,12 +527,6 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
                 mpvView?.applyHardwareDecodeMode(mpvHardwareDecodeModeSetting)
             }
 
-            val resolvedAudioLanguages = resolvePreferredAudioLanguages(
-                preferredAudioLanguage = settings.preferredAudioLanguage,
-                secondaryPreferredAudioLanguage = settings.secondaryPreferredAudioLanguage,
-                deviceLanguages = resolveDeviceAudioLanguages(),
-                contentOriginalLanguage = contentLanguage
-            )
             if (resolvedAudioLanguages != mpvPreferredAudioLanguages) {
                 mpvPreferredAudioLanguages = resolvedAudioLanguages
                 if (isUsingMpvEngine()) {

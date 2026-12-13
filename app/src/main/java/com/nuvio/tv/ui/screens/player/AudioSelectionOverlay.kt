@@ -90,6 +90,8 @@ internal fun AudioSelectionOverlay(
     onNightModeChange: (NightMode) -> Unit,
     onPersistAmplificationChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
+    showOnlyPreferredLanguages: Boolean = false,
+    preferredLanguages: List<String> = emptyList(),
     compactMode: Boolean = false,
     contentBrightness: Float = 1f,
     modifier: Modifier = Modifier
@@ -113,20 +115,41 @@ internal fun AudioSelectionOverlay(
     val canDecreaseCenterMix = isCenterMixAvailable && currentCenterMixDb > CENTER_MIX_LEVEL_MIN_DB
     val canIncreaseCenterMix = isCenterMixAvailable && currentCenterMixDb < CENTER_MIX_LEVEL_MAX_DB
 
+    var showAllTracksForSession by remember(visible) { mutableStateOf(false) }
+    val visibleTracks = remember(
+        tracks,
+        selectedIndex,
+        showOnlyPreferredLanguages,
+        preferredLanguages,
+        showAllTracksForSession
+    ) {
+        if (showAllTracksForSession) {
+            tracks
+        } else {
+            filterAudioTracksToPreferredLanguages(
+                tracks = tracks,
+                selectedIndex = selectedIndex,
+                preferredLanguages = preferredLanguages,
+                enabled = showOnlyPreferredLanguages
+            )
+        }
+    }
+    val hiddenTrackCount = (tracks.size - visibleTracks.size).coerceAtLeast(0)
+
     var lastFocusedAudioIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var pendingControlFocusTarget by rememberSaveable {
         mutableStateOf<AudioControlFocusTarget?>(null)
     }
     var compactTabId by remember(visible, compactMode) {
-        mutableStateOf(if (tracks.isNotEmpty()) "tracks" else "tuning")
+        mutableStateOf(if (visibleTracks.isNotEmpty()) "tracks" else "tuning")
     }
     val initialControlsFocusRequester = delayFocusRequester
 
-    LaunchedEffect(visible, tracks, selectedIndex, compactMode) {
+    LaunchedEffect(visible, visibleTracks, selectedIndex, compactMode) {
         if (!visible) return@LaunchedEffect
 
-        if (tracks.isNotEmpty()) {
-            val selectedListIndex = tracks.indexOfFirst { it.index == selectedIndex }.takeIf { it >= 0 } ?: 0
+        if (visibleTracks.isNotEmpty()) {
+            val selectedListIndex = visibleTracks.indexOfFirst { it.index == selectedIndex }.takeIf { it >= 0 } ?: 0
             listState.scrollToItem(selectedListIndex)
             delay(120)
             if (!compactMode || compactTabId == "tracks") {
@@ -141,7 +164,7 @@ internal fun AudioSelectionOverlay(
     LaunchedEffect(visible, compactMode, compactTabId) {
         if (!visible || !compactMode) return@LaunchedEffect
         delay(60)
-        if (compactTabId == "tracks" && tracks.isNotEmpty()) {
+        if (compactTabId == "tracks" && visibleTracks.isNotEmpty()) {
             runCatching { tracksFocusRequester.requestFocus() }
         } else if (compactTabId == "tuning") {
             runCatching { initialControlsFocusRequester.requestFocus() }
@@ -231,7 +254,7 @@ internal fun AudioSelectionOverlay(
                     selectedTabId = compactTabId,
                     onSelectTab = { compactTabId = it },
                     downFocusRequester = when {
-                        compactTabId == "tracks" && tracks.isNotEmpty() -> tracksFocusRequester
+                        compactTabId == "tracks" && visibleTracks.isNotEmpty() -> tracksFocusRequester
                         compactTabId == "tuning" -> initialControlsFocusRequester
                         else -> null
                     }
@@ -239,8 +262,10 @@ internal fun AudioSelectionOverlay(
 
                 if (compactTabId == "tracks") {
                     AudioTracksContent(
-                        tracks = tracks,
+                        tracks = visibleTracks,
                         selectedIndex = selectedIndex,
+                        hiddenTrackCount = hiddenTrackCount,
+                        onShowAllTracks = { showAllTracksForSession = true },
                         listState = listState,
                         initialFocusRequester = tracksFocusRequester,
                         rightFocusRequester = tuningTabFocusRequester,
@@ -310,8 +335,10 @@ internal fun AudioSelectionOverlay(
             ) {
                 Column(modifier = Modifier.width(444.dp)) {
                     AudioTracksContent(
-                        tracks = tracks,
+                        tracks = visibleTracks,
                         selectedIndex = selectedIndex,
+                        hiddenTrackCount = hiddenTrackCount,
+                        onShowAllTracks = { showAllTracksForSession = true },
                         listState = listState,
                         initialFocusRequester = tracksFocusRequester,
                         rightFocusRequester = initialControlsFocusRequester,
@@ -356,6 +383,8 @@ internal fun AudioSelectionOverlay(
 private fun AudioTracksContent(
     tracks: List<TrackInfo>,
     selectedIndex: Int,
+    hiddenTrackCount: Int,
+    onShowAllTracks: () -> Unit,
     listState: androidx.compose.foundation.lazy.LazyListState,
     initialFocusRequester: FocusRequester,
     rightFocusRequester: FocusRequester,
@@ -397,6 +426,64 @@ private fun AudioTracksContent(
                 } else {
                     null
                 }
+            )
+        }
+        if (hiddenTrackCount > 0) {
+            item(key = "show_all_audio_tracks") {
+                AudioShowAllTracksCard(
+                    hiddenCount = hiddenTrackCount,
+                    rightFocusRequester = rightFocusRequester,
+                    onClick = onShowAllTracks
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AudioShowAllTracksCard(
+    hiddenCount: Int,
+    rightFocusRequester: FocusRequester,
+    onClick: () -> Unit
+) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .focusProperties { end = rightFocusRequester },
+        colors = CardDefaults.colors(
+            containerColor = Color.Transparent,
+            focusedContainerColor = Color.Transparent
+        ),
+        shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
+        border = CardDefaults.border(
+            border = Border(
+                border = BorderStroke(NuvioTheme.spacing.xxs, Color.Transparent),
+                shape = RoundedCornerShape(NuvioTheme.radii.md)
+            ),
+            focusedBorder = Border(
+                border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
+                shape = RoundedCornerShape(NuvioTheme.radii.md)
+            )
+        ),
+        scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = NuvioTheme.spacing.md, vertical = NuvioTheme.spacing.sm),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.audio_show_all_tracks),
+                style = MaterialTheme.typography.titleMedium,
+                color = Color.White.copy(alpha = 0.85f)
+            )
+            Text(
+                text = "+$hiddenCount",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.65f)
             )
         }
     }

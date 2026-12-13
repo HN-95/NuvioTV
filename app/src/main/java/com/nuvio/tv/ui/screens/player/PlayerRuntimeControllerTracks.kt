@@ -1528,13 +1528,31 @@ private fun subtitleTrackMatchesLanguage(track: TrackInfo, target: String): Bool
     )
 }
 
-private fun audioTrackMatchesLanguage(track: TrackInfo, target: String): Boolean {
+internal fun audioTrackMatchesLanguage(track: TrackInfo, target: String): Boolean {
     return trackMatchesLanguage(
         name = track.name,
         language = track.language,
         trackId = track.trackId,
         target = target
     )
+}
+
+internal fun filterAudioTracksToPreferredLanguages(
+    tracks: List<TrackInfo>,
+    selectedIndex: Int,
+    preferredLanguages: List<String>,
+    enabled: Boolean
+): List<TrackInfo> {
+    if (!enabled || preferredLanguages.isEmpty() || tracks.isEmpty()) return tracks
+    val hasAnyPreferredMatch = tracks.any { track ->
+        preferredLanguages.any { target -> audioTrackMatchesLanguage(track, target) }
+    }
+    if (!hasAnyPreferredMatch) return tracks
+    return tracks.filter { track ->
+        track.index == selectedIndex ||
+            track.isSelected ||
+            preferredLanguages.any { target -> audioTrackMatchesLanguage(track, target) }
+    }
 }
 
 private fun trackMatchesLanguage(
