@@ -225,6 +225,10 @@ class PlaybackSettingsViewModel @Inject constructor(
         playerSettingsDataStore.setParentalGuideEnabled(enabled)
     }
 
+    suspend fun setSkipButtonSegmentTypeEnabled(segmentType: AutoSkipSegmentType, enabled: Boolean) {
+        playerSettingsDataStore.setSkipButtonSegmentTypeEnabled(segmentType, enabled)
+    }
+
     suspend fun setAutoSkipSegmentTypeEnabled(segmentType: AutoSkipSegmentType, enabled: Boolean) {
         playerSettingsDataStore.setAutoSkipSegmentTypeEnabled(segmentType, enabled)
     }

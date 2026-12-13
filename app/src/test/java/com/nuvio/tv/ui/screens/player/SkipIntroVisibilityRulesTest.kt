@@ -1,5 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.data.local.AutoSkipSegmentType
+import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.repository.SkipInterval
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -194,5 +196,81 @@ class SkipIntroVisibilityRulesTest {
     @Test
     fun `auto-hide remaining duration collapses to 1ms when progress already complete`() {
         assertEquals(1, skipIntroAutoHideRemainingMs(progress = 1f))
+    }
+
+    // ── Per-segment skip button toggles ────────────────────────────────────
+
+    @Test
+    fun `default player settings enable all skip button segment types`() {
+        assertEquals(
+            AutoSkipSegmentType.entries.toSet(),
+            PlayerSettings().skipButtonSegmentTypes,
+        )
+    }
+
+    @Test
+    fun `skip button visibility respects enabled segment types`() {
+        val enabled = setOf(AutoSkipSegmentType.INTRO, AutoSkipSegmentType.RECAP)
+
+        assertTrue(isSkipButtonEnabledForInterval(intro, enabled))
+        assertTrue(
+            isSkipButtonEnabledForInterval(
+                SkipInterval(0.0, 30.0, type = "op", provider = "introdb"),
+                enabled,
+            )
+        )
+        assertTrue(
+            isSkipButtonEnabledForInterval(
+                SkipInterval(0.0, 30.0, type = "recap", provider = "introdb"),
+                enabled,
+            )
+        )
+        assertFalse(
+            isSkipButtonEnabledForInterval(
+                SkipInterval(1200.0, 1290.0, type = "outro", provider = "introdb"),
+                enabled,
+            )
+        )
+        assertFalse(
+            isSkipButtonEnabledForInterval(
+                SkipInterval(5400.0, 5800.0, type = "movie-credits", provider = "introdb"),
+                enabled,
+            )
+        )
+    }
+
+    @Test
+    fun `empty skip button set disables all known segment buttons`() {
+        val empty = emptySet<AutoSkipSegmentType>()
+
+        assertFalse(isSkipButtonEnabledForInterval(intro, empty))
+        assertFalse(
+            isSkipButtonEnabledForInterval(
+                SkipInterval(0.0, 20.0, type = "recap", provider = "introdb"),
+                empty,
+            )
+        )
+        assertFalse(
+            isSkipButtonEnabledForInterval(
+                SkipInterval(1000.0, 1080.0, type = "credits", provider = "introdb"),
+                empty,
+            )
+        )
+        assertFalse(
+            isSkipButtonEnabledForInterval(
+                SkipInterval(5000.0, 5400.0, type = "movie-credits", provider = "introdb"),
+                empty,
+            )
+        )
+    }
+
+    @Test
+    fun `unknown skip interval type stays enabled`() {
+        assertTrue(
+            isSkipButtonEnabledForInterval(
+                SkipInterval(10.0, 20.0, type = "custom-segment", provider = "introdb"),
+                emptySet(),
+            )
+        )
     }
 }

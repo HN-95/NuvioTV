@@ -386,6 +386,7 @@ data class PlayerSettings(
     val playbackPerformanceOptimizationsEnabled: Boolean = false,
     val skipIntroEnabled: Boolean = true,
     val parentalGuideEnabled: Boolean = true,
+    val skipButtonSegmentTypes: Set<AutoSkipSegmentType> = AutoSkipSegmentType.entries.toSet(),
     val autoSkipSegmentTypes: Set<AutoSkipSegmentType> = emptySet(),
     // Dolby Vision settings (libdovi conversion). dv7HandlingMode == HDR10_BASE_LAYER
     // replaces the legacy mapDV7ToHevc boolean (strip DV7, play HEVC base layer).
@@ -756,6 +757,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val playbackPerformanceOptimizationsEnabledKey = booleanPreferencesKey("playback_performance_optimizations_enabled")
     private val skipIntroEnabledKey = booleanPreferencesKey("skip_intro_enabled")
     private val parentalGuideEnabledKey = booleanPreferencesKey("parental_guide_enabled")
+    private val skipButtonSegmentTypesKey = stringSetPreferencesKey("skip_button_segment_types")
     private val autoSkipSegmentTypesKey = stringSetPreferencesKey("auto_skip_segment_types")
 
     // DV Keys
@@ -1194,6 +1196,10 @@ class PlayerSettingsDataStore @Inject constructor(
                 playbackPerformanceOptimizationsEnabled = prefs[playbackPerformanceOptimizationsEnabledKey] ?: false,
                 skipIntroEnabled = prefs[skipIntroEnabledKey] ?: true,
                 parentalGuideEnabled = prefs[parentalGuideEnabledKey] ?: true,
+                skipButtonSegmentTypes = prefs[skipButtonSegmentTypesKey]
+                    ?.mapNotNull(AutoSkipSegmentType::fromStoredValue)
+                    ?.toSet()
+                    ?: AutoSkipSegmentType.entries.toSet(),
                 autoSkipSegmentTypes = prefs[autoSkipSegmentTypesKey]
                     ?.mapNotNull(AutoSkipSegmentType::fromStoredValue)
                     ?.toSet()
@@ -1607,6 +1613,17 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setParentalGuideEnabled(enabled: Boolean) {
         store().edit { prefs ->
             prefs[parentalGuideEnabledKey] = enabled
+        }
+    }
+
+    suspend fun setSkipButtonSegmentTypeEnabled(segmentType: AutoSkipSegmentType, enabled: Boolean) {
+        store().edit { prefs ->
+            val current = prefs[skipButtonSegmentTypesKey]
+                ?.mapNotNull(AutoSkipSegmentType::fromStoredValue)
+                ?.toSet()
+                ?: AutoSkipSegmentType.entries.toSet()
+            val updated = if (enabled) current + segmentType else current - segmentType
+            prefs[skipButtonSegmentTypesKey] = updated.map { it.storedValue }.toSet()
         }
     }
 

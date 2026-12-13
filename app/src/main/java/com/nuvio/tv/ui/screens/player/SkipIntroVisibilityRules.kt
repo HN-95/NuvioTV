@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.data.local.AutoSkipSegmentType
 import com.nuvio.tv.data.repository.SkipInterval
 
 internal const val SKIP_INTRO_AUTO_HIDE_TIMEOUT_MS = 10_000
@@ -20,6 +21,14 @@ internal fun nextActiveSkipInterval(
     intervals: List<SkipInterval>,
     positionMs: Long,
 ): SkipInterval? = findActiveSkipInterval(intervals, positionMs)
+
+internal fun isSkipButtonEnabledForInterval(
+    interval: SkipInterval,
+    enabledButtonTypes: Set<AutoSkipSegmentType>,
+): Boolean {
+    val segmentType = AutoSkipSegmentType.fromSkipIntervalType(interval.type) ?: return true
+    return segmentType in enabledButtonTypes
+}
 
 internal fun SkipInterval.followingPostCreditsScene(
     intervals: List<SkipInterval>,

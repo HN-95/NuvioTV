@@ -572,8 +572,14 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             parentalGuideEnabled = settings.parentalGuideEnabled
             hdrFormatOverlayEnabled = settings.hdrFormatOverlayEnabled
             hdrFormatOverlayStyle = settings.hdrFormatOverlayStyle
+            skipButtonSegmentTypes = settings.skipButtonSegmentTypes
             autoSkipSegmentTypes = settings.autoSkipSegmentTypes
             playerSettingsInitialized = true
+
+            val currentActiveSkip = _uiState.value.activeSkipInterval
+            if (currentActiveSkip != null && !isSkipButtonEnabledForInterval(currentActiveSkip, skipButtonSegmentTypes)) {
+                _uiState.update { it.copy(activeSkipInterval = null, skipIntervalDismissed = false) }
+            }
 
             // Fetch parental guide on first settings emission (after we know
             // whether the feature is enabled). Subsequent emissions skip this.

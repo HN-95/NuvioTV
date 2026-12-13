@@ -100,6 +100,45 @@ internal fun PlaybackSkipSegmentsSection(
         enabled = internalPlayer
     )
 
+    if (settings.skipIntroEnabled) {
+        SettingsSectionLabel(
+            text = stringResource(R.string.playback_skip_buttons),
+            description = stringResource(R.string.playback_skip_buttons_sub)
+        )
+        SkipButtonToggle(
+            segment = AutoSkipSegmentType.INTRO,
+            title = stringResource(R.string.skip_button_intro),
+            subtitle = stringResource(R.string.skip_button_intro_sub),
+            settings = settings,
+            enabled = autoSkipEnabled,
+            onUpdate = onUpdate
+        )
+        SkipButtonToggle(
+            segment = AutoSkipSegmentType.RECAP,
+            title = stringResource(R.string.skip_button_recap),
+            subtitle = stringResource(R.string.skip_button_recap_sub),
+            settings = settings,
+            enabled = autoSkipEnabled,
+            onUpdate = onUpdate
+        )
+        SkipButtonToggle(
+            segment = AutoSkipSegmentType.OUTRO,
+            title = stringResource(R.string.skip_button_outro),
+            subtitle = stringResource(R.string.skip_button_outro_sub),
+            settings = settings,
+            enabled = autoSkipEnabled,
+            onUpdate = onUpdate
+        )
+        SkipButtonToggle(
+            segment = AutoSkipSegmentType.MOVIE_CREDITS,
+            title = stringResource(R.string.skip_button_movie_credits),
+            subtitle = stringResource(R.string.skip_button_movie_credits_sub),
+            settings = settings,
+            enabled = autoSkipEnabled,
+            onUpdate = onUpdate
+        )
+    }
+
     SettingsSectionLabel(
         text = stringResource(R.string.playback_auto_skip_segments),
         description = stringResource(R.string.playback_auto_skip_segments_sub)
@@ -135,6 +174,25 @@ internal fun PlaybackSkipSegmentsSection(
         settings = settings,
         enabled = autoSkipEnabled,
         onUpdate = onUpdate
+    )
+}
+
+@Composable
+private fun SkipButtonToggle(
+    segment: AutoSkipSegmentType,
+    title: String,
+    subtitle: String,
+    settings: PlayerSettings,
+    enabled: Boolean,
+    onUpdate: PlaybackSettingsUpdate
+) {
+    val checked = segment in settings.skipButtonSegmentTypes
+    SettingsToggleRow(
+        title = title,
+        subtitle = subtitle,
+        checked = checked,
+        onToggle = { onUpdate { setSkipButtonSegmentTypeEnabled(segment, !checked) } },
+        enabled = enabled
     )
 }
 

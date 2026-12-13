@@ -507,16 +507,21 @@ internal fun PlayerRuntimeController.updateActiveSkipInterval(positionMs: Long) 
     val currentActive = _uiState.value.activeSkipInterval
 
     if (active != null) {
-        val targetsPostCredits = active.followingPostCreditsScene(skipIntervals, currentPlaybackDurationMs()) != null
-        if (currentActive != active || targetsPostCredits != _uiState.value.activeSkipTargetsPostCredits) {
-            val keepDismissed = currentActive != null &&
-                segmentCategory(currentActive.type) == segmentCategory(active.type)
-            lastActiveSkipType = active.type
-            _uiState.update { it.copy(
-                activeSkipInterval = active,
-                activeSkipTargetsPostCredits = targetsPostCredits,
-                skipIntervalDismissed = if (keepDismissed) it.skipIntervalDismissed else false
-            ) }
+        val showButton = isSkipButtonEnabledForInterval(active, skipButtonSegmentTypes)
+        if (showButton) {
+            val targetsPostCredits = active.followingPostCreditsScene(skipIntervals, currentPlaybackDurationMs()) != null
+            if (currentActive != active || targetsPostCredits != _uiState.value.activeSkipTargetsPostCredits) {
+                val keepDismissed = currentActive != null &&
+                    segmentCategory(currentActive.type) == segmentCategory(active.type)
+                lastActiveSkipType = active.type
+                _uiState.update { it.copy(
+                    activeSkipInterval = active,
+                    activeSkipTargetsPostCredits = targetsPostCredits,
+                    skipIntervalDismissed = if (keepDismissed) it.skipIntervalDismissed else false
+                ) }
+            }
+        } else if (currentActive != null) {
+            _uiState.update { it.copy(activeSkipInterval = null, skipIntervalDismissed = false) }
         }
         val segmentType = AutoSkipSegmentType.fromSkipIntervalType(active.type)
         val activeKey = active.autoSkipKey()
@@ -535,7 +540,8 @@ internal fun PlayerRuntimeController.updateActiveSkipInterval(positionMs: Long) 
         // later start time. The 2s tolerance covers the typical 1s "Scene 1" -> "Recap" gap.
         val positionSec = positionMs / 1000.0
         val replacement = skipIntervals.firstOrNull {
-            segmentCategory(it.type) == segmentCategory(currentActive.type) &&
+            isSkipButtonEnabledForInterval(it, skipButtonSegmentTypes) &&
+                segmentCategory(it.type) == segmentCategory(currentActive.type) &&
                 positionSec < it.startTime &&
                 it.startTime - positionSec <= 2.0
         }

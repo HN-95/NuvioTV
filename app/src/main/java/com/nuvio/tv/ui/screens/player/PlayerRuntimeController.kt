@@ -593,6 +593,7 @@ class PlayerRuntimeController(
     internal var currentStripHdr10PlusSei: Boolean = false
     internal var currentEffectiveDv7Mode: com.nuvio.tv.data.local.Dv7HandlingMode =
         com.nuvio.tv.data.local.Dv7HandlingMode.AUTO
+    internal var skipButtonSegmentTypes: Set<AutoSkipSegmentType> = AutoSkipSegmentType.entries.toSet()
     internal var autoSkipSegmentTypes: Set<AutoSkipSegmentType> = emptySet()
     internal var playerSettingsInitialized: Boolean = false
     internal var skipIntroFetchedKey: String? = null
