@@ -73,6 +73,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -554,7 +555,7 @@ class MetaDetailsViewModel @Inject constructor(
                     // For "other" type, videos lack season/episode.
                     // Build progress map by matching video IDs to their
                     // position in the meta video list.
-                    watchProgressRepository.allProgress.map { allProgress ->
+                    episodeSources.resolvedProfile { _ -> watchProgressRepository.allProgress }.map { (profileId, allProgress) ->
                         val meta = _uiState.value.meta
                         val videos = meta?.videos ?: emptyList()
                         val progressByVideoId = allProgress
@@ -568,14 +569,15 @@ class MetaDetailsViewModel @Inject constructor(
                                 result[1 to (index + 1)] = progress
                             }
                         }
-                        result as Map<Pair<Int, Int>, WatchProgress>
+                        ProfileScoped(profileId, result as Map<Pair<Int, Int>, WatchProgress>)
                     }
                 } else {
-                    watchProgressRepository.getAllEpisodeProgress(cid)
+                    episodeSources.episodeProgress(cid)
                 }
             }
                 .distinctUntilChanged()
-                .collectLatest { progressMap ->
+                .collectLatest { (profileId, progressMap) ->
+                episodeProgressProfileId = profileId
                 _uiState.update { state ->
                     if (state.episodeProgressMap == progressMap) {
                         state
@@ -583,7 +585,7 @@ class MetaDetailsViewModel @Inject constructor(
                         state.copy(episodeProgressMap = progressMap)
                     }
                 }
-                revalidateLocalWatchedEpisodesAgainstActiveProvider(progressMap)
+                revalidateLocalWatchedEpisodesAgainstActiveProvider(profileId, progressMap)
                 // Recalculate next to watch when progress changes
                 reevaluateSeriesWatchedBadge()
                 calculateNextToWatch()
@@ -602,7 +604,13 @@ class MetaDetailsViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Unmarks [profileId]'s locally watched episodes that the active provider's [providerProgressMap] does not
+     * have as completed. [providerProgressMap] was read for [profileId]; nothing runs once another profile is
+     * active, so one profile's episodes are never pruned by another profile's provider map.
+     */
     private fun revalidateLocalWatchedEpisodesAgainstActiveProvider(
+        profileId: Int,
         providerProgressMap: Map<Pair<Int, Int>, WatchProgress>
     ) {
         if (itemType.equals("other", ignoreCase = true)) return
@@ -610,7 +618,7 @@ class MetaDetailsViewModel @Inject constructor(
         if (providerProgressMap.isEmpty()) return
         val hasCompletedEntries = providerProgressMap.values.any { it.isCompleted() }
         if (!hasCompletedEntries) return
-        val profileId = profileManager.activeProfileId.value
+        if (profileManager.activeProfileId.value != profileId) return
 
         viewModelScope.launch(Dispatchers.IO) {
             if (!watchProgressRepository.activeProviderOwnsCompletedHistoryProjection()) return@launch
@@ -655,7 +663,8 @@ class MetaDetailsViewModel @Inject constructor(
                     localWatchedFlow,
                     watchProgressRepository.getAllEpisodeProgress(cid),
                     _uiState.map { it.meta?.videos }.distinctUntilChanged(),
-                ) { localWatched, progressMap, videos ->
+                ) { (profileId, episodes), videos ->
+                    val (localWatched, progressMap) = episodes
                     val fromProgress = progressMap.filterValues { it.isCompleted() }.keys
                     val merged = (localWatched + fromProgress).toMutableSet()
                     // Remove optimistic unmarks — episodes the user just batch-unmarked
@@ -679,6 +688,7 @@ class MetaDetailsViewModel @Inject constructor(
                     cid to (merged as Set<Pair<Int, Int>>)
                 }
             }
+                // With the profile: a switch to a profile with the same episodes still emits.
                 .distinctUntilChanged()
                 .collectLatest { (loadedCid, watchedSet) ->
                 watchedEpisodesLoadedForId = loadedCid
@@ -1237,20 +1247,25 @@ class MetaDetailsViewModel @Inject constructor(
             if (cachedMdbListRatings == null) viewModelScope.launch { loadMDBListRatings(enriched) }
         }
 
-        // Wait for remote progress provider (Simkl/Trakt) to finish initial load.
-        watchProgressRepository.observeRemoteProgressLoaded().first { it }
+        // The resolved profile's episodes: until it is resolved the active profile is the default 1.
+        profileManager.activeProfileReady.first { it }
+        // Wait for that profile's remote progress provider (Simkl/Trakt) to finish its initial load: the one
+        // its own settings resolve to, not a provider still left from the default or previous profile.
+        val episodesProfileId = profileManager.activeProfileId.flatMapLatest { profileId ->
+            watchProgressRepository.observeRemoteProgressLoaded(profileId).map { loaded -> profileId.takeIf { loaded } }
+        }.filterNotNull().first()
 
         // After remote is loaded, getAllEpisodeProgress may start with an onStart{emptyMap()}
         // then emit real data. Take the first non-empty emission, or fallback to empty after timeout.
         val progressDeferred = viewModelScope.async {
-            val flow = watchProgressRepository.getAllEpisodeProgress(contentId)
+            val flow = watchProgressRepository.getAllEpisodeProgress(contentId, episodesProfileId)
             // Try to get a non-empty result within 150ms; fall back to whatever is available.
             withTimeoutOrNull(150L) {
                 flow.first { it.isNotEmpty() }
             } ?: flow.first()
         }
         val watchedDeferred = viewModelScope.async {
-            watchedItemsPreferences.getWatchedEpisodesForContent(contentId).first()
+            watchedItemsPreferences.getWatchedEpisodesForContent(contentId, episodesProfileId).first()
         }
         val progressMap = progressDeferred.await()
         val watchedEpisodes = watchedDeferred.await()
@@ -2055,6 +2070,17 @@ class MetaDetailsViewModel @Inject constructor(
     }
 
     private fun reevaluateSeriesWatchedBadge() {
+        val badge = currentSeriesWatchedBadge() ?: return
+        // The saved badge ids change once the profile is resolved and its ids are loaded, from the
+        // episodes as they are then; a newer call replaces this one.
+        seriesBadgeSync.sync(::currentSeriesWatchedBadge)
+        _uiState.update { state ->
+            if (state.isMovieWatched == badge.allWatched) state else state.copy(isMovieWatched = badge.allWatched)
+        }
+    }
+
+    /** The series' badge from the episodes Details shows now, or null when it is not a series with episodes. */
+    private fun currentSeriesWatchedBadge(): SeriesWatchedBadge? {
         val contentId = _effectiveContentId.value
         val meta = _uiState.value.meta ?: return
         val isSeries = meta.apiType.equals("series", ignoreCase = true) ||
@@ -2063,7 +2089,7 @@ class MetaDetailsViewModel @Inject constructor(
         if (!isSeries) return
 
         val episodes = meta.watchableEpisodes()
-        if (episodes.isEmpty()) return
+        if (episodes.isEmpty()) return null
 
         val hasAnyReleaseDates = episodes.any { !it.released.isNullOrBlank() }
         val effectiveEpisodes = if (hasAnyReleaseDates) {
@@ -2081,7 +2107,6 @@ class MetaDetailsViewModel @Inject constructor(
             key in watchedEpisodes || progressMap[key]?.isCompleted() == true
         }
 
-        val current = watchedSeriesStateHolder.fullyWatchedSeriesIds.value
         val allIds = buildSet {
             add(contentId)
             meta.id.takeIf { it.isNotBlank() && it != contentId }?.let { add(it) }
