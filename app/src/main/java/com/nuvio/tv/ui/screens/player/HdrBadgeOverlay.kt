@@ -22,14 +22,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -40,22 +46,23 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private val BadgeShape = RoundedCornerShape(11.dp)
 private val EnterEasing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
-private val BadgeBackgroundBrush = Brush.verticalGradient(
-    colors = listOf(
-        Color(0xD916181E),
-        Color(0xE80A0C10)
-    )
+private val BadgeBackgroundColors = listOf(
+    Color(0xD916181E),
+    Color(0xE80A0C10)
 )
+private val BadgeBackgroundBrush = Brush.verticalGradient(colors = BadgeBackgroundColors)
 private val DefaultBorderColor = Color(0x30FFFFFF)
 private val Hdr10PlusBorderColor = Color(0x5CF2C66D)
 private val DefaultTopHighlightColor = Color(0x28FFFFFF)
 private val Hdr10PlusTopHighlightColor = Color(0x3DF7DF99)
 
 private const val BADGE_HOLD_DURATION_MS = 4_000L
+private const val BADGE_WARMUP_ALPHA = 0.001f
 
 @Composable
 fun HdrBadgeOverlay(
@@ -63,13 +70,17 @@ fun HdrBadgeOverlay(
     isVisible: Boolean,
     hasDisplayModeAbove: Boolean,
     onAnimationComplete: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    brightnessFactor: Float = 1f,
+    deferEntrance: Boolean = false
 ) {
     if (format == null) return
 
     val density = LocalDensity.current
     val enterOffsetPx = remember(density) { with(density) { 22.dp.toPx() } }
     val exitOffsetPx = remember(density) { with(density) { 10.dp.toPx() } }
+    val currentDeferEntranceState = rememberUpdatedState(deferEntrance)
+    val currentOnAnimationComplete by rememberUpdatedState(onAnimationComplete)
 
     var isRendered by remember { mutableStateOf(false) }
     val alpha = remember { Animatable(0f) }
@@ -83,17 +94,26 @@ fun HdrBadgeOverlay(
         label = "hdr_badge_top_padding"
     )
 
-    LaunchedEffect(isVisible, format) {
+    // Key only on isVisible so late format upgrades (e.g. HDR -> HDR10+ / DV) crossfade
+    // seamlessly in-place without cancelling or kinking an in-flight entrance animation.
+    LaunchedEffect(isVisible) {
         if (isVisible) {
+            val wasDeferred = currentDeferEntranceState.value
             if (!isRendered) {
-                alpha.snapTo(0f)
+                alpha.snapTo(BADGE_WARMUP_ALPHA)
                 translateX.snapTo(enterOffsetPx)
                 scale.snapTo(0.93f)
                 sheenProgress.snapTo(-0.5f)
                 isRendered = true
+                // Submit one invisible warm-up frame so the vector drawable (e.g. HDR10+
+                // multi-gradient paths) and sheen shader upload to the GPU before frame 1.
+                withFrameNanos { }
             }
-
+            if (wasDeferred) {
+                snapshotFlow { currentDeferEntranceState.value }.first { !it }
+            }
             if (alpha.value < 1f) {
+                withFrameNanos { }
                 val enterAlpha = launch {
                     alpha.animateTo(1f, tween(durationMillis = 300, easing = FastOutSlowInEasing))
                 }
@@ -131,7 +151,7 @@ fun HdrBadgeOverlay(
             exitScale.join()
 
             isRendered = false
-            onAnimationComplete()
+            currentOnAnimationComplete()
         } else {
             isRendered = false
             alpha.snapTo(0f)
@@ -145,6 +165,7 @@ fun HdrBadgeOverlay(
 
     HdrBadgeCard(
         format = format,
+        brightnessFactor = brightnessFactor,
         sheenProgress = { sheenProgress.value },
         modifier = modifier
             .padding(top = topPadding, end = NuvioTheme.spacing.xxl)
@@ -161,42 +182,72 @@ fun HdrBadgeOverlay(
 internal fun HdrBadgeCard(
     format: EffectiveHdrFormat,
     sheenProgress: () -> Float = { -0.5f },
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    brightnessFactor: Float = 1f
 ) {
     val isHdr10Plus = format == EffectiveHdrFormat.HDR10_PLUS
-    val borderColor = if (isHdr10Plus) Hdr10PlusBorderColor else DefaultBorderColor
-    val topHighlightColor = if (isHdr10Plus) Hdr10PlusTopHighlightColor else DefaultTopHighlightColor
+    val backgroundBrush = remember(brightnessFactor) {
+        if (brightnessFactor >= 1f) {
+            BadgeBackgroundBrush
+        } else {
+            Brush.verticalGradient(colors = BadgeBackgroundColors.map { it.scaleBadgeRgb(brightnessFactor) })
+        }
+    }
+    val borderColor = (if (isHdr10Plus) Hdr10PlusBorderColor else DefaultBorderColor)
+        .scaleBadgeRgb(brightnessFactor)
+    val topHighlightColor = (if (isHdr10Plus) Hdr10PlusTopHighlightColor else DefaultTopHighlightColor)
+        .scaleBadgeRgb(brightnessFactor)
+    val sheenColor = Color.White.scaleBadgeRgb(brightnessFactor).copy(alpha = 0.14f)
+    val iconColorFilter = remember(brightnessFactor) {
+        if (brightnessFactor >= 1f) {
+            null
+        } else {
+            val s = brightnessFactor.coerceIn(0f, 1f)
+            ColorFilter.colorMatrix(ColorMatrix().apply { setToScale(s, s, s, 1f) })
+        }
+    }
 
     Box(
         modifier = modifier
             .clip(BadgeShape)
-            .background(BadgeBackgroundBrush)
+            .background(backgroundBrush)
             .border(width = 1.dp, color = borderColor, shape = BadgeShape)
-            .drawWithContent {
-                drawContent()
-                // Crisp subtle top specular edge inside the glass card
-                drawLine(
-                    color = topHighlightColor,
-                    start = Offset(x = size.height * 0.35f, y = 1.dp.toPx()),
-                    end = Offset(x = size.width - size.height * 0.35f, y = 1.dp.toPx()),
-                    strokeWidth = 0.75.dp.toPx()
+            .drawWithCache {
+                val topLineY = 1.dp.toPx()
+                val topLineStrokePx = 0.75.dp.toPx()
+                val topInset = size.height * 0.35f
+                val bandWidth = size.width * 0.42f
+                val sheenBrush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        sheenColor,
+                        Color.Transparent
+                    ),
+                    start = Offset(-bandWidth, 0f),
+                    end = Offset(bandWidth, size.height)
                 )
-                // One-shot diagonal sheen sweep on entrance (read deferred to Draw phase)
-                val sheen = sheenProgress()
-                if (sheen in -0.35f..1.35f) {
-                    val centerX = size.width * sheen
-                    val bandWidth = size.width * 0.42f
-                    drawRect(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color.White.copy(alpha = 0.14f),
-                                Color.Transparent
-                            ),
-                            start = Offset(centerX - bandWidth, 0f),
-                            end = Offset(centerX + bandWidth, size.height)
-                        )
+
+                onDrawWithContent {
+                    drawContent()
+                    // Crisp subtle top specular edge inside the glass card
+                    drawLine(
+                        color = topHighlightColor,
+                        start = Offset(x = topInset, y = topLineY),
+                        end = Offset(x = size.width - topInset, y = topLineY),
+                        strokeWidth = topLineStrokePx
                     )
+                    // One-shot diagonal sheen sweep on entrance (pre-cached shader, translated in Draw phase)
+                    val sheen = sheenProgress()
+                    if (sheen in -0.35f..1.35f) {
+                        val centerX = size.width * sheen
+                        translate(left = centerX) {
+                            drawRect(
+                                brush = sheenBrush,
+                                topLeft = Offset(-centerX, 0f),
+                                size = size
+                            )
+                        }
+                    }
                 }
             }
             .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -211,12 +262,19 @@ internal fun HdrBadgeCard(
                 painter = painterResource(id = targetFormat.badgeDrawableRes()),
                 contentDescription = targetFormat.displayLabel,
                 contentScale = ContentScale.FillHeight,
+                colorFilter = iconColorFilter,
                 modifier = Modifier
                     .height(targetFormat.badgeIconHeight())
                     .wrapContentWidth()
             )
         }
     }
+}
+
+private fun Color.scaleBadgeRgb(factor: Float): Color {
+    if (factor >= 1f) return this
+    val s = factor.coerceIn(0f, 1f)
+    return copy(red = red * s, green = green * s, blue = blue * s)
 }
 
 @DrawableRes

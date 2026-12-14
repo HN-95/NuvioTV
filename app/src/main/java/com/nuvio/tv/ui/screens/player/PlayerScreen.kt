@@ -1650,44 +1650,61 @@ fun PlayerScreen(
         )
 
         val useNotchDisplayMode = uiState.displayModeOverlayStyle == DisplayModeOverlayStyle.NOTCH_POPUP
+        val loadingOverlayVisible = (uiState.showLoadingOverlay || uiState.showEpisodeAutoPlayLoadingOverlay) &&
+            uiState.error == null && !postPlayRecommendationState.isVisible
+        var startupOverlaySettled by remember { mutableStateOf(!loadingOverlayVisible) }
+        LaunchedEffect(loadingOverlayVisible) {
+            if (loadingOverlayVisible) {
+                startupOverlaySettled = false
+            } else if (!startupOverlaySettled) {
+                // Wait just past LoadingOverlay's 200ms fade-out and first-frame callbacks so
+                // the notch and HDR badge animations run on an uncontested UI thread.
+                kotlinx.coroutines.delay(240L)
+                startupOverlaySettled = true
+            }
+        }
+        val deferPlaybackBadgeEntrance = loadingOverlayVisible || !startupOverlaySettled
+        val onHideDisplayModeInfo = remember(viewModel) {
+            { viewModel.onEvent(PlayerEvent.OnHideDisplayModeInfo) }
+        }
+        val onHideHdrBadge = remember(viewModel) {
+            { viewModel.onEvent(PlayerEvent.OnHideHdrBadge) }
+        }
 
         if (useNotchDisplayMode) {
             DisplayModeNotchOverlay(
                 info = uiState.displayModeInfo,
                 isVisible = uiState.showDisplayModeInfo,
-                onAnimationComplete = {
-                    viewModel.onEvent(PlayerEvent.OnHideDisplayModeInfo)
-                },
+                onAnimationComplete = onHideDisplayModeInfo,
+                brightnessFactor = uiState.playerControlsBrightness,
+                deferEntrance = deferPlaybackBadgeEntrance,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .zIndex(2.2f)
-                    .then(playerControlsDim)
             )
         }
 
         Column(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .zIndex(2.2f)
-                .then(playerControlsDim),
+                .zIndex(2.2f),
             horizontalAlignment = Alignment.End
         ) {
             if (!useNotchDisplayMode) {
                 DisplayModeOverlay(
                     info = uiState.displayModeInfo,
                     isVisible = uiState.showDisplayModeInfo,
-                    onAnimationComplete = {
-                        viewModel.onEvent(PlayerEvent.OnHideDisplayModeInfo)
-                    }
+                    onAnimationComplete = onHideDisplayModeInfo,
+                    modifier = playerControlsDim
                 )
             }
             HdrBadgeOverlay(
                 format = uiState.hdrBadgeFormat,
                 isVisible = uiState.showHdrBadgeOverlay,
                 hasDisplayModeAbove = !useNotchDisplayMode && uiState.showDisplayModeInfo && uiState.displayModeInfo != null,
-                onAnimationComplete = {
-                    viewModel.onEvent(PlayerEvent.OnHideHdrBadge)
-                }
+                onAnimationComplete = onHideHdrBadge,
+                brightnessFactor = uiState.playerControlsBrightness,
+                deferEntrance = deferPlaybackBadgeEntrance
             )
         }
 
