@@ -200,7 +200,12 @@ class MetaDetailsViewModel @Inject constructor(
      *  updated to [Meta.id] once meta loads (typically an IMDB ID like "tt0396375").
      *  This ensures progress is read from the same key it was written under. */
     private val _effectiveContentId = MutableStateFlow(itemId)
-    private var watchedEpisodesLoadedForId: String? = null
+    private val seriesBadgeSync =
+        SeriesWatchedBadgeSync(viewModelScope, profileManager, watchedSeriesStateHolder, watchProgressRepository)
+    private val episodeSources = DetailEpisodeSources(profileManager, watchedItemsPreferences, watchProgressRepository)
+    /** The profiles the state's watched episodes and episode progress were read from; null until first read. */
+    private var watchedEpisodesProfileId: Int? = null
+    private var episodeProgressProfileId: Int? = null
     private val _optimisticMarks = mutableSetOf<Pair<Int, Int>>()
     private val _optimisticUnmarks = mutableSetOf<Pair<Int, Int>>()
 
@@ -651,17 +656,22 @@ class MetaDetailsViewModel @Inject constructor(
         if (itemType.lowercase() == "movie") return
         viewModelScope.launch {
             _effectiveContentId.flatMapLatest { cid ->
-                val localWatchedFlow = if (itemId.isNotBlank() && itemId != cid) {
-                    combine(
-                        watchedItemsPreferences.getWatchedEpisodesForContent(cid),
-                        watchedItemsPreferences.getWatchedEpisodesForContent(itemId)
-                    ) { primary, alt -> primary + alt }
+                val watchedFlow = if (itemId.isNotBlank() && itemId != cid) {
+                    episodeSources.resolvedProfile { profileId ->
+                        combine(
+                            combine(
+                                watchedItemsPreferences.getWatchedEpisodesForContent(cid, profileId),
+                                watchedItemsPreferences.getWatchedEpisodesForContent(itemId, profileId)
+                            ) { primary, alt -> primary + alt },
+                            watchProgressRepository.getAllEpisodeProgress(cid, profileId),
+                            ::Pair
+                        )
+                    }
                 } else {
-                    watchedItemsPreferences.getWatchedEpisodesForContent(cid)
+                    episodeSources.watchedEpisodes(cid)
                 }
                 combine(
-                    localWatchedFlow,
-                    watchProgressRepository.getAllEpisodeProgress(cid),
+                    watchedFlow,
                     _uiState.map { it.meta?.videos }.distinctUntilChanged(),
                 ) { (profileId, episodes), videos ->
                     val (localWatched, progressMap) = episodes
@@ -670,7 +680,7 @@ class MetaDetailsViewModel @Inject constructor(
                     // Remove optimistic unmarks — episodes the user just batch-unmarked
                     // that may still linger in localWatched/fromProgress briefly.
                     merged -= _optimisticUnmarks
-                    if (videos.isNullOrEmpty()) return@combine cid to (merged as Set<Pair<Int, Int>>)
+                    if (videos.isNullOrEmpty()) return@combine ProfileScoped(profileId, merged as Set<Pair<Int, Int>>)
                     for (video in videos) {
                         val s = video.season ?: continue
                         val e = video.episode ?: continue
@@ -685,13 +695,13 @@ class MetaDetailsViewModel @Inject constructor(
                         )
                         if (isWatched) merged += key else merged -= key
                     }
-                    cid to (merged as Set<Pair<Int, Int>>)
+                    ProfileScoped(profileId, merged as Set<Pair<Int, Int>>)
                 }
             }
                 // With the profile: a switch to a profile with the same episodes still emits.
                 .distinctUntilChanged()
-                .collectLatest { (loadedCid, watchedSet) ->
-                watchedEpisodesLoadedForId = loadedCid
+                .collectLatest { (profileId, watchedSet) ->
+                watchedEpisodesProfileId = profileId
                 _uiState.update { state ->
                     if (state.watchedEpisodes == watchedSet) {
                         state
@@ -2082,11 +2092,8 @@ class MetaDetailsViewModel @Inject constructor(
     /** The series' badge from the episodes Details shows now, or null when it is not a series with episodes. */
     private fun currentSeriesWatchedBadge(): SeriesWatchedBadge? {
         val contentId = _effectiveContentId.value
-        val meta = _uiState.value.meta ?: return
-        val isSeries = meta.apiType.equals("series", ignoreCase = true) ||
-            meta.apiType.equals("tv", ignoreCase = true) ||
-            meta.apiType.equals("anime", ignoreCase = true)
-        if (!isSeries) return
+        val meta = _uiState.value.meta ?: return null
+        if (!isSeriesLikeType(meta.apiType)) return null
 
         val episodes = meta.watchableEpisodes()
         if (episodes.isEmpty()) return null
@@ -2113,17 +2120,9 @@ class MetaDetailsViewModel @Inject constructor(
             meta.imdbId?.takeIf { it.isNotBlank() && it != contentId }?.let { add(it) }
             itemId.takeIf { it.isNotBlank() && it != contentId }?.let { add(it) }
         }
-        val updated = when {
-            allWatched -> current + allIds
-            watchedEpisodesLoadedForId == contentId -> current - allIds
-            else -> current
-        }
-        if (updated != current) {
-            watchedSeriesStateHolder.updateWithValidation(updated, allIds)
-        }
-        _uiState.update { state ->
-            if (state.isMovieWatched == allWatched) state else state.copy(isMovieWatched = allWatched)
-        }
+        // Both inputs must come from one profile; until both have been read, the badge belongs to none.
+        val episodesProfileId = watchedEpisodesProfileId?.takeIf { it == episodeProgressProfileId }
+        return SeriesWatchedBadge(allIds, allWatched, episodesProfileId)
     }
 
     private fun calculateNextToWatch() {
