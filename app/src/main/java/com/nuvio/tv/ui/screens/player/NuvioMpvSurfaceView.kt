@@ -628,23 +628,16 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
         return hint to outGamma
     }
 
-    internal fun subtitleTextMetrics(
-        style: SubtitleStyleSettings,
-        spToPx: Float? = null
-    ): SubtitleTextMetrics? {
+    internal fun subtitleTextMetrics(style: SubtitleStyleSettings): SubtitleTextMetrics? {
         if (!initialized || width <= 0 || height <= 0 || isAssOrSsaSubtitleSelectedNow()) return null
         val fontSize = mpv.getPropertyDouble("sub-font-size") ?: return null
         val unitPx = height / MPV_SUBTITLE_REFERENCE_HEIGHT
         val textSizePx = if (style.usesStyledRenderer) {
-            if (spToPx != null && spToPx > 0f) {
-                SUBTITLE_BASE_TEXT_SP * (style.size / 100f) * spToPx
-            } else {
-                TypedValue.applyDimension(
-                    TypedValue.COMPLEX_UNIT_SP,
-                    SUBTITLE_BASE_TEXT_SP * (style.size / 100f),
-                    resources.displayMetrics
-                )
-            }
+            TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_SP,
+                SUBTITLE_BASE_TEXT_SP * (style.size / 100f),
+                resources.displayMetrics
+            )
         } else {
             (fontSize * subtitleScale(style)).toFloat() * unitPx
         }

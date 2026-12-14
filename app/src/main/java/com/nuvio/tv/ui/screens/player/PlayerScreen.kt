@@ -128,9 +128,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
-import com.nuvio.tv.ui.util.SyncDialogDisplayMode
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -2615,10 +2613,8 @@ private fun MpvPlayerSurface(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val subtitleSpToPx = with(LocalDensity.current) { 1.sp.toPx() }
     val latestAspectMode by rememberUpdatedState(aspectMode)
     val latestSubtitleStyle by rememberUpdatedState(subtitleStyle)
-    val latestSubtitleSpToPx by rememberUpdatedState(subtitleSpToPx)
     val latestMetricsCallback by rememberUpdatedState(onSubtitleTextMetricsChanged)
     val mpvView = remember(context) {
         NuvioMpvSurfaceView(context).apply {
@@ -2642,7 +2638,7 @@ private fun MpvPlayerSurface(
     DisposableEffect(mpvView) {
         val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             mpvView.applyAspectMode(latestAspectMode)
-            latestMetricsCallback(mpvView.subtitleTextMetrics(latestSubtitleStyle, latestSubtitleSpToPx))
+            latestMetricsCallback(mpvView.subtitleTextMetrics(latestSubtitleStyle))
         }
         mpvView.addOnLayoutChangeListener(listener)
         onDispose {
@@ -2671,8 +2667,8 @@ private fun MpvPlayerSurface(
         mpvView.applySubtitleStyle(subtitleStyle, assSubtitleStyle)
     }
 
-    LaunchedEffect(mpvView, subtitleStyle, subtitleTrackKey, subtitleSpToPx) {
-        latestMetricsCallback(mpvView.subtitleTextMetrics(subtitleStyle, subtitleSpToPx))
+    LaunchedEffect(mpvView, subtitleStyle, subtitleTrackKey) {
+        latestMetricsCallback(mpvView.subtitleTextMetrics(subtitleStyle))
     }
 }
 
@@ -2697,7 +2693,6 @@ private fun ExoPlayerSurface(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val subtitleSpToPx = with(LocalDensity.current) { 1.sp.toPx() }
     val latestAspectMode by rememberUpdatedState(aspectMode)
     val latestTunnelingEnabled by rememberUpdatedState(tunnelingEnabled)
     val latestTunneledSurfaceFill by rememberUpdatedState(tunneledSurfaceFill)
@@ -2705,7 +2700,6 @@ private fun ExoPlayerSurface(
     val latestSubtitleStyle by rememberUpdatedState(subtitleStyle)
     val latestAssSubtitleStyle by rememberUpdatedState(assSubtitleStyle)
     val latestSubtitleLiftPx by rememberUpdatedState(subtitleLiftPx)
-    val latestSubtitleSpToPx by rememberUpdatedState(subtitleSpToPx)
     val latestMetricsCallback by rememberUpdatedState(onSubtitleTextMetricsChanged)
     val playerView = remember(context, player) {
         PlayerView(context).apply {
@@ -2811,7 +2805,6 @@ private fun ExoPlayerSurface(
                         latestSubtitleStyle,
                         latestAssSubtitleStyle,
                         latestSubtitleLiftPx,
-                        latestSubtitleSpToPx,
                         force = true
                     )
                 }
@@ -2877,13 +2870,8 @@ private fun ExoPlayerSurface(
         }
     }
 
-    LaunchedEffect(playerView, subtitleStyle, assSubtitleStyle, subtitleLiftPx, subtitleSpToPx) {
-        playerView.applySubtitleStyleIfNeeded(
-            subtitleStyle,
-            assSubtitleStyle,
-            subtitleLiftPx,
-            subtitleSpToPx
-        )
+    LaunchedEffect(playerView, subtitleStyle, assSubtitleStyle, subtitleLiftPx) {
+        playerView.applySubtitleStyleIfNeeded(subtitleStyle, assSubtitleStyle, subtitleLiftPx)
     }
 }
 
@@ -2983,8 +2971,7 @@ private data class SubtitleAppliedConfig(
     val style: SubtitleStyleSettings,
     val assSize: Int,
     val isAss: Boolean,
-    val liftPx: Float,
-    val spToPx: Float
+    val liftPx: Float
 )
 
 private val SUBTITLE_CONTROLS_LIFT = 130.dp
@@ -3044,11 +3031,10 @@ private fun PlayerView.applySubtitleStyleIfNeeded(
     subtitleStyle: SubtitleStyleSettings,
     assSubtitleStyle: SubtitleStyleSettings,
     liftPx: Float,
-    spToPx: Float,
     force: Boolean = false
 ) {
     val isAss = isAssOrSsaSubtitleSelected()
-    val config = SubtitleAppliedConfig(subtitleStyle, assSubtitleStyle.size, isAss, liftPx, spToPx)
+    val config = SubtitleAppliedConfig(subtitleStyle, assSubtitleStyle.size, isAss, liftPx)
     if (!force && getTag(R.id.player_view_subtitle_style_tag) == config) {
         return
     }
@@ -3067,11 +3053,7 @@ private fun PlayerView.applySubtitleStyleIfNeeded(
     setTag(R.id.player_view_subtitle_style_tag, config)
     subView.apply {
         val scaledFontSize = SUBTITLE_BASE_TEXT_SP * (subtitleStyle.size / 100f)
-        if (spToPx > 0f) {
-            setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, scaledFontSize * spToPx)
-        } else {
-            setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, scaledFontSize)
-        }
+        setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, scaledFontSize)
         setApplyEmbeddedFontSizes(false)
 
         val typeface = if (subtitleStyle.bold) {
@@ -3120,15 +3102,11 @@ private fun PlayerView.exoSubtitleTextMetrics(): SubtitleTextMetrics? {
     if (applied.isAss) return null
     val subView = subtitleView ?: return null
     if (subView.width <= 0) return null
-    val textSizePx = if (applied.spToPx > 0f) {
-        SUBTITLE_BASE_TEXT_SP * (applied.style.size / 100f) * applied.spToPx
-    } else {
-        android.util.TypedValue.applyDimension(
-            android.util.TypedValue.COMPLEX_UNIT_SP,
-            SUBTITLE_BASE_TEXT_SP * (applied.style.size / 100f),
-            resources.displayMetrics
-        )
-    }
+    val textSizePx = android.util.TypedValue.applyDimension(
+        android.util.TypedValue.COMPLEX_UNIT_SP,
+        SUBTITLE_BASE_TEXT_SP * (applied.style.size / 100f),
+        resources.displayMetrics
+    )
     val innerPaddingPx = textSizePx * EXO_SUBTITLE_INNER_PADDING_RATIO
     val location = IntArray(2)
     subView.getLocationInWindow(location)
@@ -5178,11 +5156,7 @@ private fun SpeedSelectionDialog(
         return
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        SyncDialogDisplayMode()
+    Dialog(onDismissRequest = onDismiss) {
         // The dialog is its own window, so the player's controls dim does not reach it.
         Box(
             modifier = Modifier
@@ -5284,11 +5258,7 @@ private fun DiscTitlesDialog(
         return
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        SyncDialogDisplayMode()
+    Dialog(onDismissRequest = onDismiss) {
         Box(
             modifier = Modifier
                 .width(460.dp)
@@ -5398,11 +5368,7 @@ private fun MoreActionsDialog(
     onOpenInExternalPlayer: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        SyncDialogDisplayMode()
+    Dialog(onDismissRequest = onDismiss) {
         Box(
             modifier = Modifier
                 .width(360.dp)

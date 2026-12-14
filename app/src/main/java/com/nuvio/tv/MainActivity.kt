@@ -35,7 +35,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -95,13 +94,10 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
-import com.nuvio.tv.ui.util.resolveTvViewportConfiguration
-import com.nuvio.tv.ui.util.resolveTvViewportDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -389,10 +385,8 @@ open class MainActivity : ComponentActivity() {
         if (!tag.isNullOrEmpty()) {
             val locale = Locale.forLanguageTag(tag)
             Locale.setDefault(locale)
-            val config = Configuration().apply {
-                fontScale = 0f
-                setLocale(locale)
-            }
+            val config = Configuration(newBase.resources.configuration)
+            config.setLocale(locale)
             super.attachBaseContext(newBase.createConfigurationContext(config))
         } else {
             // Cache not ready yet (very early cold start) — use system locale
@@ -701,7 +695,12 @@ open class MainActivity : ComponentActivity() {
                     defaultBringIntoViewSpec
                 }
                 val systemDensity = LocalDensity.current
-                val systemConfiguration = LocalConfiguration.current
+                val clampedFontScaleDensity = remember(systemDensity) {
+                    Density(
+                        density = systemDensity.density,
+                        fontScale = systemDensity.fontScale.coerceAtMost(MAX_SUPPORTED_FONT_SCALE)
+                    )
+                }
                 val highlighterEnabled = BuildConfig.IS_DEBUG_BUILD && mainUiPrefs.composeHighlighterEnabled
                 com.nuvio.tv.ui.util.RecompositionHighlighterFlag.enabled = highlighterEnabled
                 val profileBgSelection = resolveProfileBackgroundSelection(
@@ -788,36 +787,9 @@ open class MainActivity : ComponentActivity() {
                             if (showLibraryBadge) libraryRepository.membershipLookup else flowOf(noLibraryMembership)
                         }
                 }.collectAsState(initial = com.nuvio.tv.core.tracking.LibraryMembershipLookup { _, _ -> false })
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val viewportWidthPx = constraints.maxWidth
-                    val viewportHeightPx = constraints.maxHeight
-                    val effectiveDensity = remember(systemDensity, viewportWidthPx, viewportHeightPx) {
-                        resolveTvViewportDensity(
-                            systemDensity = systemDensity,
-                            viewportWidthPx = viewportWidthPx,
-                            viewportHeightPx = viewportHeightPx,
-                            maxFontScale = MAX_SUPPORTED_FONT_SCALE
-                        )
-                    }
-                    val effectiveConfiguration = remember(
-                        systemConfiguration,
-                        systemDensity,
-                        effectiveDensity,
-                        viewportWidthPx,
-                        viewportHeightPx
-                    ) {
-                        resolveTvViewportConfiguration(
-                            systemConfiguration = systemConfiguration,
-                            systemDensity = systemDensity,
-                            effectiveDensity = effectiveDensity,
-                            viewportWidthPx = viewportWidthPx,
-                            viewportHeightPx = viewportHeightPx
-                        )
-                    }
                 CompositionLocalProvider(
                     com.nuvio.tv.ui.components.LocalLibraryMembershipLookup provides libraryMembershipLookup,
-                    LocalDensity provides effectiveDensity,
-                    LocalConfiguration provides effectiveConfiguration,
+                    LocalDensity provides clampedFontScaleDensity,
                     LocalBringIntoViewSpec provides bringIntoViewSpec,
                     LocalFastHorizontalNavigationEnabled provides mainUiPrefs.fastHorizontalNavigationEnabled,
                     LocalRecompositionHighlighterEnabled provides highlighterEnabled,
@@ -1456,7 +1428,6 @@ open class MainActivity : ComponentActivity() {
                         }
                     )
                     }
-                }
                 }
                 }
             }
