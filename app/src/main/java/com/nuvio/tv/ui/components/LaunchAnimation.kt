@@ -40,9 +40,11 @@ import io.github.alexzhirkevich.compottie.LottieCompositionSpec
 import io.github.alexzhirkevich.compottie.rememberLottieComposition
 import io.github.alexzhirkevich.compottie.rememberLottiePainter
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 private val IconSize = 288.dp
@@ -51,7 +53,11 @@ private val WordmarkSize = 352.dp
 private const val OPENING_HOLD_MS = 350L
 private const val WORDMARK_REVEAL = 0.42f
 
-internal class LaunchAnimationState(@param:RawRes val resource: Int, @param:DrawableRes val icon: Int) {
+internal class LaunchAnimationState(
+    @param:RawRes val resource: Int,
+    @param:DrawableRes val icon: Int,
+    val smoothAnimation: Boolean = false
+) {
     val windowEntered = CompletableDeferred<Unit>()
     var playing by mutableStateOf(true)
 }
@@ -60,7 +66,13 @@ internal class LaunchAnimationState(@param:RawRes val resource: Int, @param:Draw
 internal fun LaunchAnimation(state: LaunchAnimationState, modifier: Modifier = Modifier) {
     val resources = LocalContext.current.resources
     val result = rememberLottieComposition(cache = null) {
-        val json = resources.openRawResource(state.resource).bufferedReader().use { it.readText() }
+        val json = if (state.smoothAnimation) {
+            withContext(Dispatchers.IO) {
+                resources.openRawResource(state.resource).bufferedReader().use { it.readText() }
+            }
+        } else {
+            resources.openRawResource(state.resource).bufferedReader().use { it.readText() }
+        }
         LottieCompositionSpec.JsonString(json)
     }
     val progress = remember { Animatable(0f) }
@@ -75,6 +87,11 @@ internal fun LaunchAnimation(state: LaunchAnimationState, modifier: Modifier = M
         }
         withTimeoutOrNull(500) { state.windowEntered.await() }
         snapshotFlow { result.isComplete }.first { it }
+        if (state.smoothAnimation) {
+            // Allow one composed frame with the pre-mounted Lottie painter so vector paths
+            // and gradient shaders warm up during the opening hold before frame 1 ticks.
+            withFrameNanos { }
+        }
         opening.join()
         result.value?.let { composition ->
             progress.animateTo(1f, tween(composition.duration.inWholeMilliseconds.toInt(), easing = LinearEasing))
@@ -82,20 +99,43 @@ internal fun LaunchAnimation(state: LaunchAnimationState, modifier: Modifier = M
         state.playing = false
     }
 
+    val logoDescription = stringResource(R.string.cd_nuvio_logo)
     Box(
         modifier = modifier.fillMaxSize().background(colorResource(R.color.splash_background)),
         contentAlignment = Alignment.Center
     ) {
-        if (!started) {
+        if (state.smoothAnimation) {
+            if (result.value != null) {
+                Image(
+                    painter = painter,
+                    contentDescription = if (started) logoDescription else null,
+                    modifier = Modifier.size(WordmarkSize).graphicsLayer {
+                        val p = progress.value
+                        val reveal = (p / WORDMARK_REVEAL).coerceIn(0f, 1f)
+                        val scale = lerp(OpeningSize / WordmarkSize, 1f, EaseInOut.transform(reveal))
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = if (p > 0f) 1f else 0.001f
+                    }
+                )
+            }
             Image(
                 painter = painterResource(state.icon),
-                contentDescription = stringResource(R.string.cd_nuvio_logo),
+                contentDescription = if (!started) logoDescription else null,
+                modifier = Modifier.size(IconSize).graphicsLayer {
+                    alpha = if (progress.value > 0f) 0f else 1f
+                }
+            )
+        } else if (!started) {
+            Image(
+                painter = painterResource(state.icon),
+                contentDescription = logoDescription,
                 modifier = Modifier.size(IconSize)
             )
         } else {
             Image(
                 painter = painter,
-                contentDescription = stringResource(R.string.cd_nuvio_logo),
+                contentDescription = logoDescription,
                 modifier = Modifier.size(WordmarkSize).graphicsLayer {
                     val reveal = (progress.value / WORDMARK_REVEAL).coerceIn(0f, 1f)
                     val scale = lerp(OpeningSize / WordmarkSize, 1f, EaseInOut.transform(reveal))

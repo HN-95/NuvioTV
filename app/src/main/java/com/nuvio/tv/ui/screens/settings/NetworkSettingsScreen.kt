@@ -532,6 +532,19 @@ fun AdvancedSettingsContent(
                         }
                     }
                 )
+                if (startupSplashEnabled) {
+                    val smoothSplashAnimationEnabled by profileManager.smoothSplashAnimationEnabled.collectAsState()
+                    SettingsToggleRow(
+                        title = stringResource(R.string.appearance_smooth_splash_animation),
+                        subtitle = stringResource(R.string.appearance_smooth_splash_animation_subtitle),
+                        checked = smoothSplashAnimationEnabled,
+                        onToggle = {
+                            scope.launch {
+                                profileManager.setSmoothSplashAnimationEnabled(!smoothSplashAnimationEnabled)
+                            }
+                        }
+                    )
+                }
                 val rememberLastProfileEnabled by profileManager.rememberLastProfileEnabled.collectAsState()
                 SettingsToggleRow(
                     title = stringResource(R.string.advanced_remember_last_profile),
