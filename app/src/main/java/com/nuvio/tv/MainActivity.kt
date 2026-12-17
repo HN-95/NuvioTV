@@ -427,14 +427,7 @@ open class MainActivity : ComponentActivity() {
         if (isFreshLaunch && launchContentId == null && animationRes != 0 &&
             intent?.action != Intent.ACTION_VIEW && intent?.data == null
         ) {
-            val smoothSplash = getSharedPreferences(
-                com.nuvio.tv.data.local.ProfileDataStore.STARTUP_SPLASH_PREFS_NAME,
-                Context.MODE_PRIVATE
-            ).getBoolean(
-                com.nuvio.tv.data.local.ProfileDataStore.KEY_SMOOTH_SPLASH_ANIMATION,
-                true
-            )
-            launchAnimation = LaunchAnimationState(animationRes, iconRes, smoothAnimation = smoothSplash)
+            launchAnimation = LaunchAnimationState(animationRes, iconRes)
             splashScreen.setOnExitAnimationListener { it.remove() }
         }
         val launchContentType = intent?.getStringExtra("contentType")
@@ -484,19 +477,8 @@ open class MainActivity : ComponentActivity() {
 
             val activeProfileId by profileManager.activeProfileId.collectAsState()
             val startupSplashEnabled by profileManager.startupSplashEnabled.collectAsState()
-            val smoothSplashAnimationEnabled by profileManager.smoothSplashAnimationEnabled.collectAsState()
-            LaunchedEffect(smoothSplashAnimationEnabled) {
-                context.getSharedPreferences(
-                    com.nuvio.tv.data.local.ProfileDataStore.STARTUP_SPLASH_PREFS_NAME,
-                    Context.MODE_PRIVATE
-                ).edit().putBoolean(
-                    com.nuvio.tv.data.local.ProfileDataStore.KEY_SMOOTH_SPLASH_ANIMATION,
-                    smoothSplashAnimationEnabled
-                ).apply()
-            }
             val motionScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]
             val intro = launchAnimation?.takeIf { startupSplashEnabled && motionScale?.scaleFactor != 0f }
-            val deferStartupUi = intro?.smoothAnimation == true && intro.playing
             LaunchedEffect(intro) {
                 if (intro == null) launchAnimation?.playing = false
             }
@@ -531,8 +513,7 @@ open class MainActivity : ComponentActivity() {
             }
             var profilePinStates by remember { mutableStateOf<Map<Int, Boolean>>(emptyMap()) }
 
-            LaunchedEffect(authState, profiles, deferStartupUi) {
-                if (deferStartupUi) return@LaunchedEffect
+            LaunchedEffect(authState, profiles) {
                 if (authState is AuthState.FullAccount) {
                     profileSyncService.pullProfileLockStates()
                         .onSuccess { profilePinStates = it }
@@ -554,8 +535,7 @@ open class MainActivity : ComponentActivity() {
                 splashTriggered = true
                 hasSelectedProfileThisSession = true
             }
-            LaunchedEffect(shouldAutoSelectProfile, deferStartupUi) {
-                if (deferStartupUi) return@LaunchedEffect
+            LaunchedEffect(shouldAutoSelectProfile) {
                 if (shouldAutoSelectProfile) {
                     if (authManager.authState.value is AuthState.FullAccount) {
                         startupSyncService.requestSyncNow()
@@ -844,9 +824,7 @@ open class MainActivity : ComponentActivity() {
                     }) {
 
                     var startupDestination = StartupDestination.Loading
-                    val surfaceContentReady = hasSeenAuthQrOnFirstLaunch != null &&
-                        authState !is AuthState.Loading &&
-                        !deferStartupUi
+                    val surfaceContentReady = hasSeenAuthQrOnFirstLaunch != null && authState !is AuthState.Loading
 
                     if (!surfaceContentReady) {
                         // Still loading auth state; nothing to show yet.

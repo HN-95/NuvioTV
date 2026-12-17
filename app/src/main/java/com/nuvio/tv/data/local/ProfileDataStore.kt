@@ -41,7 +41,6 @@ class ProfileDataStore @Inject constructor(
     private val rememberLastProfileEnabledKey = booleanPreferencesKey("remember_last_profile_enabled")
     private val confirmExitEnabledKey = booleanPreferencesKey("confirm_exit_enabled")
     private val startupSplashEnabledKey = booleanPreferencesKey("startup_splash_enabled")
-    private val smoothSplashAnimationEnabledKey = booleanPreferencesKey("smooth_splash_animation_enabled")
 
     private val profileListType = Types.newParameterizedType(List::class.java, ProfileJson::class.java)
 
@@ -74,10 +73,6 @@ class ProfileDataStore @Inject constructor(
         prefs[startupSplashEnabledKey] ?: true
     }
 
-    val smoothSplashAnimationEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
-        prefs[smoothSplashAnimationEnabledKey] ?: true
-    }
-
     suspend fun setActiveProfile(id: Int) {
         dataStore.edit { prefs ->
             prefs[activeProfileIdKey] = id
@@ -101,21 +96,6 @@ class ProfileDataStore @Inject constructor(
         dataStore.edit { prefs ->
             prefs[startupSplashEnabledKey] = enabled
         }
-    }
-
-    suspend fun setSmoothSplashAnimationEnabled(enabled: Boolean) {
-        context.getSharedPreferences(STARTUP_SPLASH_PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_SMOOTH_SPLASH_ANIMATION, enabled)
-            .apply()
-        dataStore.edit { prefs ->
-            prefs[smoothSplashAnimationEnabledKey] = enabled
-        }
-    }
-
-    companion object {
-        const val STARTUP_SPLASH_PREFS_NAME = "startup_splash"
-        const val KEY_SMOOTH_SPLASH_ANIMATION = "smooth_splash_animation"
     }
 
     suspend fun upsertProfile(profile: UserProfile) {

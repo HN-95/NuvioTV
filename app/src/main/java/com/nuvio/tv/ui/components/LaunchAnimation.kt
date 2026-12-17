@@ -70,11 +70,7 @@ private val SpinnerOffset = 96.dp
 private const val OPENING_HOLD_MS = 350L
 private const val WORDMARK_REVEAL = 0.42f
 
-internal class LaunchAnimationState(
-    @param:RawRes val resource: Int,
-    @param:DrawableRes val icon: Int,
-    val smoothAnimation: Boolean = false
-) {
+internal class LaunchAnimationState(@param:RawRes val resource: Int, @param:DrawableRes val icon: Int) {
     val windowEntered = CompletableDeferred<Unit>()
     var playing by mutableStateOf(true)
 }
@@ -85,17 +81,47 @@ internal class LaunchAnimationState(
  * spinner below are only visible before that, or if the animation fails to load.
  */
 @Composable
-internal fun LaunchAnimation(state: LaunchAnimationState, modifier: Modifier = Modifier) {
-    val resources = LocalContext.current.resources
-    val result = rememberLottieComposition(cache = null) {
-        val json = if (state.smoothAnimation) {
-            withContext(Dispatchers.IO) {
-                resources.openRawResource(state.resource).bufferedReader().use { it.readText() }
-            }
-        } else {
-            resources.openRawResource(state.resource).bufferedReader().use { it.readText() }
+internal fun LaunchAnimation(state: LaunchAnimationState, fadingOut: Boolean, modifier: Modifier = Modifier) {
+    val surfaceSupported by produceState<Boolean?>(null) {
+        value = withContext(Dispatchers.Default) { LaunchAnimationGpu.surfaceSupported() }
+    }
+    when (surfaceSupported) {
+        true -> SurfaceLaunchAnimation(state, fadingOut, modifier)
+        false -> WindowLaunchAnimation(state, modifier)
+        null -> Box(
+            modifier = modifier.fillMaxSize().background(colorResource(R.color.splash_background)),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(state.icon),
+                contentDescription = stringResource(R.string.cd_nuvio_logo),
+                modifier = Modifier.size(IconSize)
+            )
         }
-        LottieCompositionSpec.JsonString(json)
+    }
+}
+
+@Composable
+private fun SurfaceLaunchAnimation(state: LaunchAnimationState, fadingOut: Boolean, modifier: Modifier) {
+    val context = LocalContext.current
+    val background = colorResource(R.color.splash_background)
+    val density = LocalDensity.current
+    val spinnerSize = NuvioTheme.spacing.xxxl
+    val spinnerBrush = NuvioTheme.palette.accentBrush()
+    var surfaceShowing by remember { mutableStateOf(false) }
+    var surfaceFailed by remember { mutableStateOf(false) }
+    val player = remember(state) {
+        val spinnerPx = with(density) { spinnerSize.toPx() }
+        LaunchAnimationPlayer(
+            context = context,
+            resource = state.resource,
+            background = background.toArgb(),
+            sizePx = with(density) { WordmarkSize.roundToPx() },
+            openingScale = OpeningSize / WordmarkSize,
+            revealFraction = WORDMARK_REVEAL,
+            spinner = LaunchAnimationPlayer.Spinner(spinnerPx, with(density) { SpinnerOffset.toPx() }),
+            onFirstFrame = { surfaceShowing = true }
+        )
     }
     DisposableEffect(player) { onDispose { player.release() } }
     LaunchedEffect(player, spinnerBrush) {
@@ -110,12 +136,7 @@ internal fun LaunchAnimation(state: LaunchAnimationState, modifier: Modifier = M
             delay(OPENING_HOLD_MS)
         }
         withTimeoutOrNull(500) { state.windowEntered.await() }
-        snapshotFlow { result.isComplete }.first { it }
-        if (state.smoothAnimation) {
-            // Allow one composed frame with the pre-mounted Lottie painter so vector paths
-            // and gradient shaders warm up during the opening hold before frame 1 ticks.
-            withFrameNanos { }
-        }
+        val duration = player.prepared.await()
         opening.join()
         if (duration != null) {
             val finished = CompletableDeferred<Unit>()
@@ -130,51 +151,32 @@ internal fun LaunchAnimation(state: LaunchAnimationState, modifier: Modifier = M
         if (fadingOut) player.fadeOut()
     }
 
-    val logoDescription = stringResource(R.string.cd_nuvio_logo)
+    // Compose must stay transparent under a visible surface, or the overlay's own fade would
+    // darken Home twice while the surface fades out.
+    val composeSplash = !surfaceShowing || surfaceFailed
     Box(
         modifier = modifier
             .fillMaxSize()
             .then(if (composeSplash) Modifier.background(background) else Modifier),
         contentAlignment = Alignment.Center
     ) {
-        if (state.smoothAnimation) {
-            if (result.value != null) {
-                Image(
-                    painter = painter,
-                    contentDescription = if (started) logoDescription else null,
-                    modifier = Modifier.size(WordmarkSize).graphicsLayer {
-                        val p = progress.value
-                        val reveal = (p / WORDMARK_REVEAL).coerceIn(0f, 1f)
-                        val scale = lerp(OpeningSize / WordmarkSize, 1f, EaseInOut.transform(reveal))
-                        scaleX = scale
-                        scaleY = scale
-                        alpha = if (p > 0f) 1f else 0.001f
-                    }
-                )
-            }
+        if (composeSplash) {
             Image(
                 painter = painterResource(state.icon),
-                contentDescription = if (!started) logoDescription else null,
-                modifier = Modifier.size(IconSize).graphicsLayer {
-                    alpha = if (progress.value > 0f) 0f else 1f
-                }
-            )
-        } else if (!started) {
-            Image(
-                painter = painterResource(state.icon),
-                contentDescription = logoDescription,
+                contentDescription = stringResource(R.string.cd_nuvio_logo),
                 modifier = Modifier.size(IconSize)
             )
-        } else {
-            Image(
-                painter = painter,
-                contentDescription = logoDescription,
-                modifier = Modifier.size(WordmarkSize).graphicsLayer {
-                    val reveal = (progress.value / WORDMARK_REVEAL).coerceIn(0f, 1f)
-                    val scale = lerp(OpeningSize / WordmarkSize, 1f, EaseInOut.transform(reveal))
-                    scaleX = scale
-                    scaleY = scale
-                }
+        }
+        if (!surfaceFailed) {
+            AndroidView(
+                factory = { viewContext ->
+                    SurfaceView(viewContext).apply {
+                        setZOrderOnTop(true)
+                        holder.setFormat(PixelFormat.TRANSLUCENT)
+                        holder.addCallback(player)
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
             )
         }
         AnimatedVisibility(
