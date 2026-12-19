@@ -84,6 +84,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.FloatState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -124,6 +125,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -158,6 +160,7 @@ import com.nuvio.tv.ui.screens.party.ConfirmDialog
 import com.nuvio.tv.ui.screens.party.PartyPanel
 import com.nuvio.tv.ui.screens.party.PartyStatusPill
 import com.nuvio.tv.core.player.PlayerWindowBackdrop
+import com.nuvio.tv.ui.util.contentTextDirection
 import com.nuvio.tv.ui.util.keepLtr
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import com.nuvio.tv.data.local.DisplayModeOverlayStyle
@@ -941,7 +944,7 @@ fun PlayerScreen(
         var progressBarSubtitleClearancePx by remember { mutableFloatStateOf(0f) }
         var controlsTitleRightPx by remember { mutableFloatStateOf(0f) }
         var subtitleTextMetrics by remember { mutableStateOf<SubtitleTextMetrics?>(null) }
-        var skipClearancePx by remember { mutableFloatStateOf(0f) }
+        val skipClearancePx = remember { mutableFloatStateOf(0f) }
         var postPlayClearancePx by remember { mutableFloatStateOf(0f) }
         var seekClearancePx by remember { mutableFloatStateOf(0f) }
         val subtitleClearanceGapPx = with(LocalDensity.current) { SUBTITLE_CONTROLS_GAP.toPx() }
@@ -2700,6 +2703,7 @@ private fun ExoPlayerSurface(
     tunneledSurfaceFill: Boolean,
     useLibass: Boolean,
     libassRenderMode: LibassRenderMode,
+    libassOverlayHidden: Boolean,
     letterboxMaskEnabled: Boolean,
     subtitleStyle: SubtitleStyleSettings,
     assSubtitleStyle: SubtitleStyleSettings,
@@ -2736,7 +2740,7 @@ private fun ExoPlayerSurface(
         LaunchedEffect(playerView, player, useLibass, libassRenderMode, letterboxMaskEnabled) {
             playerView.syncLibassOverlay(
                 player = player,
-                enabled = useLibass,
+                enabled = useLibass && !libassOverlayHidden,
                 renderMode = libassRenderMode
             )
             playerView.syncLetterboxMask(
@@ -2871,10 +2875,10 @@ private fun ExoPlayerSurface(
         )
     }
 
-    LaunchedEffect(playerView, player, useLibass, libassRenderMode) {
+    LaunchedEffect(playerView, player, useLibass, libassRenderMode, libassOverlayHidden) {
         playerView.syncLibassOverlay(
             player = player,
-            enabled = useLibass,
+            enabled = useLibass && !libassOverlayHidden,
             renderMode = libassRenderMode
         )
     }
@@ -3229,22 +3233,6 @@ private fun android.widget.FrameLayout.removeAssOverlayChildren() {
     }
 }
 
-/**
- * Remove ASS overlay views when hiding so the libass render thread stops.
- * [syncLibassOverlay] re-creates them on the next Compose update cycle.
- */
-private fun PlayerView.setAssOverlayVisibility(visibility: Int) {
-    if (visibility == android.view.View.GONE) {
-        for (containerId in intArrayOf(R.id.libass_overlay_container_gl)) {
-            val container = findViewById<android.widget.FrameLayout>(containerId) ?: continue
-            container.removeAssOverlayChildren()
-        }
-        setTag(R.id.libass_overlay_bound_player, null)
-        val player = player as? ExoPlayer ?: return
-        player.getAssHandlerCompat()?.videoFrameCallback = null
-    }
-}
-
 @Composable
 private fun PlayerControlsOverlay(
     uiState: PlayerUiState,
@@ -3320,6 +3308,22 @@ private fun PlayerControlsOverlay(
     } else {
         progressBarFocusRequester
     }
+    val topGradientBrush = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.Black.copy(alpha = 0.7f),
+                Color.Transparent
+            )
+        )
+    }
+    val bottomGradientBrush = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.Transparent,
+                Color.Black.copy(alpha = 0.8f)
+            )
+        )
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         // Top gradient
@@ -3328,14 +3332,7 @@ private fun PlayerControlsOverlay(
                 .fillMaxWidth()
                 .height(150.dp)
                 .align(Alignment.TopCenter)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Black.copy(alpha = 0.7f),
-                            Color.Transparent
-                        )
-                    )
-                )
+                .background(topGradientBrush)
         )
 
         // Bottom gradient
@@ -3344,14 +3341,7 @@ private fun PlayerControlsOverlay(
                 .fillMaxWidth()
                 .height(200.dp)
                 .align(Alignment.BottomCenter)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            Color.Black.copy(alpha = 0.8f)
-                        )
-                    )
-                )
+                .background(bottomGradientBrush)
         )
 
         Column(
@@ -3857,8 +3847,6 @@ private fun ControlButton(
     onFocused: (() -> Unit)? = null,
     contentColor: Color = Color.White
 ) {
-    var isFocused by remember { mutableStateOf(false) }
-
     IconButton(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -3898,7 +3886,6 @@ private fun ControlButton(
                 }
             }
             .onFocusChanged {
-                isFocused = it.isFocused
                 if (it.isFocused) onFocused?.invoke()
             },
         colors = IconButtonDefaults.colors(
