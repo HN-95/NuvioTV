@@ -1484,6 +1484,10 @@ internal fun PlayerRuntimeController.emitStopScrobbleForCurrentProgress() {
     emitCompletionScrobbleStop(progressPercent = progressPercent)
 }
 
+internal fun PlayerRuntimeController.emitBackgroundStopScrobble() {
+    emitCompletionScrobbleStop(progressPercent = currentPlaybackProgressPercent())
+}
+
 internal fun PlayerRuntimeController.emitPauseScrobbleForCurrentProgress() {
     emitAddonPlayerEvent(AddonPlayerAction.PAUSE)
     emitScrobblePause(progressPercent = currentPlaybackProgressPercent())
