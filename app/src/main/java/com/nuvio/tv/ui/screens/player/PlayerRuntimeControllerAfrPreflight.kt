@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 
@@ -105,10 +106,13 @@ internal suspend fun PlayerRuntimeController.runAfrPreflightIfEnabled(
                 )
             }
             val prefer23976ProbeBias = cached.raw in 23.95f..23.999f
-            val targetFrameRate = FrameRateUtils.refineFrameRateForDisplay(
-                activity = activity,
-                detectedFps = cached.snapped,
-                prefer23976Near24 = prefer23976ProbeBias
+            val targetFrameRate = FrameRateUtils.displayRateFor(
+                frameRate = FrameRateUtils.refineFrameRateForDisplay(
+                    activity = activity,
+                    detectedFps = cached.snapped,
+                    prefer23976Near24 = prefer23976ProbeBias
+                ),
+                interlaced = cached.interlaced
             )
             val initialDisplayModeId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 withContext(Dispatchers.Main) {
@@ -253,10 +257,13 @@ internal suspend fun PlayerRuntimeController.runAfrPreflightIfEnabled(
         }
 
         val prefer23976ProbeBias = detection.raw in 23.95f..23.999f
-        val targetFrameRate = FrameRateUtils.refineFrameRateForDisplay(
-            activity = activity,
-            detectedFps = detection.snapped,
-            prefer23976Near24 = prefer23976ProbeBias
+        val targetFrameRate = FrameRateUtils.displayRateFor(
+            frameRate = FrameRateUtils.refineFrameRateForDisplay(
+                activity = activity,
+                detectedFps = detection.snapped,
+                prefer23976Near24 = prefer23976ProbeBias
+            ),
+            interlaced = detection.interlaced
         )
         val initialDisplayModeId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             withContext(Dispatchers.Main) {
