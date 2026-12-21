@@ -321,6 +321,50 @@ internal suspend fun PlayerRuntimeController.runAfrPreflightIfEnabled(
     }
 }
 
+/**
+ * The preflight probe cannot always see that a stream is interlaced. When the player's own track shows it and the
+ * display sits at the frame rate, switch once more to the field rate.
+ */
+internal fun PlayerRuntimeController.matchFieldRateForInterlacedTrack(format: androidx.media3.common.Format) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+    val state = _uiState.value
+    if (state.frameRateMatchingMode == FrameRateMatchingMode.OFF || state.afrProbeRunning) return
+    if (format.frameRate <= 0f || !com.nuvio.tv.core.player.VideoInterlace.isInterlaced(format)) return
+    val frameRate = FrameRateUtils.snapToStandardRate(format.frameRate)
+    val fieldRate = FrameRateUtils.displayRateFor(frameRate, interlaced = true)
+    if (fieldRate == frameRate) return
+    if (fieldRateSwitchJob?.isActive == true) return
+    val activity = currentHostActivity() ?: return
+    val refresh = activity.window?.decorView?.display?.mode?.refreshRate ?: return
+    if (!FrameRateUtils.isFrameRateNotFieldRate(refresh, frameRate)) return
+    Log.i(PlayerRuntimeController.TAG, "AFR: track is interlaced at ${frameRate}fps, display at ${refresh}Hz; switching to field rate")
+    val resolutionMatching = currentPlayerSettingsForReport.resolutionMatchingEnabled
+    fieldRateSwitchJob = scope.launch {
+        val result = FrameRateUtils.matchFrameRateAndWait(
+            activity = activity,
+            frameRate = fieldRate,
+            videoWidth = format.width.takeIf { it > 0 },
+            videoHeight = format.height.takeIf { it > 0 },
+            resolutionMatchingEnabled = resolutionMatching
+        ) ?: return@launch
+        _uiState.update {
+            it.copy(
+                displayModeInfo = DisplayModeInfo(
+                    width = result.appliedMode.physicalWidth,
+                    height = result.appliedMode.physicalHeight,
+                    refreshRate = result.appliedMode.refreshRate,
+                    hdrFormat = if (hdrFormatOverlayStyle == HdrFormatOverlayStyle.SIDE_PANEL) {
+                        currentResolvedHdrFormatLabel
+                    } else {
+                        null
+                    }
+                ),
+                showDisplayModeInfo = true
+            )
+        }
+    }
+}
+
 @UnstableApi
 internal fun PlayerRuntimeController.maybeShowExoPlayerHdrFormatOverlay(
     player: ExoPlayer,
