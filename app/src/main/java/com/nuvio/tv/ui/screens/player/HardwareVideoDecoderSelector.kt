@@ -305,6 +305,16 @@ internal class HardwareFirstVideoRenderer(
         startupGate.onCodecInitialized()
     }
 
+    override fun shouldDiscardDecoderInputBuffer(buffer: DecoderInputBuffer): Boolean {
+        if (super.shouldDiscardDecoderInputBuffer(buffer)) return true
+        val dv = codec as? OmxDvPrimingAdapter ?: return false
+        if (dv.shouldDiscard(buffer, codecInputFormat, lastResetPositionUs > streamOffsetUs, configuration.tunneling)) {
+            buffer.clear()
+            return true
+        }
+        return false
+    }
+
     override fun onReset() {
         try {
             super.onReset()
