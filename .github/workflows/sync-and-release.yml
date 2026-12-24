@@ -54,9 +54,32 @@ jobs:
           git fetch --no-tags upstream dev
 
           BEFORE_SHA="$(git rev-parse HEAD)"
+          echo "before_sha=${BEFORE_SHA}" >> "${GITHUB_OUTPUT}"
+          HAS_NEW_MERGE="false"
+          NEEDS_COMPILE_CHECK="false"
+
           if ! git merge-base --is-ancestor upstream/dev HEAD; then
             echo "Merging new commits from upstream/dev..."
-            git merge -X ours upstream/dev --no-edit
+            HAS_NEW_MERGE="true"
+
+            if git merge --no-edit upstream/dev; then
+              echo "Clean merge from upstream/dev with no conflicts."
+            else
+              CONFLICTED_FILES="$(git diff --name-only --diff-filter=U)"
+              echo "Merge conflicts detected in:"
+              echo "${CONFLICTED_FILES}"
+              NON_TRIVIAL_CONFLICTS="$(echo "${CONFLICTED_FILES}" | grep -vxE 'app/build\.gradle\.kts|\.github/workflows/sync-and-release\.yml' || true)"
+
+              git merge --abort
+              echo "Retrying merge with -X ours..."
+              git merge -X ours upstream/dev --no-edit
+
+              if [[ -n "${NON_TRIVIAL_CONFLICTS}" ]]; then
+                NEEDS_COMPILE_CHECK="true"
+                CONFLICT_LIST="$(echo "${NON_TRIVIAL_CONFLICTS}" | tr '\n' ',' | sed 's/,$//')"
+                echo "::warning::Auto-sync resolved conflicts with -X ours in: ${CONFLICT_LIST}. Running compile verification before pushing."
+              fi
+            fi
 
             # Take upstream's latest app/build.gradle.kts so new dependencies, tasks, and version bumps are always included,
             # then re-apply our fork's GITHUB_OWNER and v7a-only ABI split settings:
@@ -71,18 +94,12 @@ jobs:
             if ! git diff --cached --quiet; then
               git commit --amend --no-edit
             fi
-
-            # Push merged commits; if token lacks workflow scope and upstream modified .github/workflows, fallback to keeping our workflows
-            if ! git push origin HEAD:dev; then
-              echo "Push with upstream workflow changes failed; restoring fork .github/workflows and retrying..."
-              git checkout "${BEFORE_SHA}" -- .github/workflows
-              git add .github/workflows
-              git commit --amend --no-edit
-              git push origin HEAD:dev
-            fi
           else
             echo "Already up to date with upstream/dev."
           fi
+
+          echo "has_new_merge=${HAS_NEW_MERGE}" >> "${GITHUB_OUTPUT}"
+          echo "needs_compile_check=${NEEDS_COMPILE_CHECK}" >> "${GITHUB_OUTPUT}"
 
           CURRENT_VERSION="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*$/\1/p' app/build.gradle.kts | head -n 1)"
           CURRENT_VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*$/\1/p' app/build.gradle.kts | head -n 1)"
@@ -107,18 +124,18 @@ jobs:
           fi
 
       - name: Set up Java 17
-        if: steps.sync.outputs.should_release == 'true'
+        if: steps.sync.outputs.should_release == 'true' || steps.sync.outputs.needs_compile_check == 'true'
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
 
       - name: Set up Gradle
-        if: steps.sync.outputs.should_release == 'true'
+        if: steps.sync.outputs.should_release == 'true' || steps.sync.outputs.needs_compile_check == 'true'
         uses: gradle/actions/setup-gradle@v4
 
       - name: Configure release properties and keystore
-        if: steps.sync.outputs.should_release == 'true'
+        if: steps.sync.outputs.should_release == 'true' || steps.sync.outputs.needs_compile_check == 'true'
         run: |
           keystore_path="${RUNNER_TEMP}/nuviotv-release.jks"
           printf '%s' "${RELEASE_KEYSTORE_BASE64}" | base64 --decode > "${keystore_path}"
@@ -144,16 +161,34 @@ jobs:
           chmod +x gradlew
 
       - name: Fetch Usenet Android sidecars if present
-        if: steps.sync.outputs.should_release == 'true'
+        if: steps.sync.outputs.should_release == 'true' || steps.sync.outputs.needs_compile_check == 'true'
         run: |
           if [[ -f native/usenet/scripts/fetch_prebuilts.py ]]; then
             python3 native/usenet/scripts/fetch_prebuilts.py
             python3 native/usenet/scripts/check_prebuilts.py
           fi
 
+      - name: Verify conflicted merge compiles
+        if: steps.sync.outputs.needs_compile_check == 'true' && steps.sync.outputs.should_release != 'true'
+        run: ./gradlew :app:compileFullReleaseKotlin :app:compileFullReleaseJavaWithJavac --stacktrace
+
       - name: Build Full Release APK (armeabi-v7a)
         if: steps.sync.outputs.should_release == 'true'
         run: ./gradlew :app:assembleFullRelease --stacktrace
+
+      - name: Push verified synced commits
+        if: steps.sync.outputs.has_new_merge == 'true'
+        env:
+          BEFORE_SHA: ${{ steps.sync.outputs.before_sha }}
+        run: |
+          # Push merged commits; if token lacks workflow scope and upstream modified .github/workflows, fallback to keeping our workflows
+          if ! git push origin HEAD:dev; then
+            echo "Push with upstream workflow changes failed; restoring fork .github/workflows and retrying..."
+            git checkout "${BEFORE_SHA}" -- .github/workflows
+            git add .github/workflows
+            git commit --amend --no-edit
+            git push origin HEAD:dev
+          fi
 
       - name: Publish GitHub Release
         if: steps.sync.outputs.should_release == 'true'
