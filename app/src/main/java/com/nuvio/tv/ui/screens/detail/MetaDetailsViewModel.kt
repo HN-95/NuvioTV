@@ -48,8 +48,14 @@ import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.domain.model.isSeriesLikeType
 import com.nuvio.tv.domain.model.isSeriesWithWatchableEpisodes
 import com.nuvio.tv.domain.model.isWatchedAsOneItem
+import com.nuvio.tv.core.detail.DetailMediaFormatResolver
+import com.nuvio.tv.core.detail.DeviceMediaCapabilitiesReader
+import com.nuvio.tv.domain.model.AddonStreams
+import com.nuvio.tv.domain.model.DetailAudioCapabilityMode
+import com.nuvio.tv.domain.model.DetailMediaFormatBadges
 import com.nuvio.tv.domain.repository.LibraryRepository
 import com.nuvio.tv.domain.repository.MetaRepository
+import com.nuvio.tv.domain.repository.StreamRepository
 import com.nuvio.tv.domain.repository.WatchProgressRepository
 import com.nuvio.tv.data.local.WatchedItemsPreferences
 import com.nuvio.tv.data.local.TrailerSettingsDataStore
@@ -115,6 +121,7 @@ internal enum class SeasonSelectionMode {
 class MetaDetailsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val metaRepository: MetaRepository,
+    private val streamRepository: StreamRepository,
     private val tmdbSettingsDataStore: TmdbSettingsDataStore,
     private val tmdbService: TmdbService,
     private val tmdbMetadataService: TmdbMetadataService,
@@ -212,6 +219,7 @@ class MetaDetailsViewModel @Inject constructor(
     private var episodeProgressProfileId: Int? = null
     private val _optimisticMarks = mutableSetOf<Pair<Int, Int>>()
     private val _optimisticUnmarks = mutableSetOf<Pair<Int, Int>>()
+    private val mediaFormatProbeStreams = MutableStateFlow<List<AddonStreams>>(emptyList())
 
     init {
         applyTrailerHandoff()
@@ -238,6 +246,7 @@ class MetaDetailsViewModel @Inject constructor(
                 .collect { _posterCardCornerRadiusDp.value = it }
         }
         observeShowFullReleaseDate()
+        observeMediaFormatBadges()
         observeHideUnreleasedContent()
         observeRewatchRuns()
         loadMeta()
@@ -952,6 +961,177 @@ class MetaDetailsViewModel @Inject constructor(
                     if (state.showFullReleaseDate == enabled) state else state.copy(showFullReleaseDate = enabled)
                 }
             }
+        }
+    }
+
+    private data class MediaFormatProbeTarget(
+        val type: String,
+        val videoId: String,
+        val season: Int?,
+        val episode: Int?,
+        val contentId: String
+    )
+
+    private data class MediaFormatResolverSettings(
+        val enabled: Boolean,
+        val matchTvVideo: Boolean,
+        val matchDeviceAudio: Boolean,
+        val audioMode: DetailAudioCapabilityMode
+    )
+
+    private fun observeMediaFormatBadges() {
+        viewModelScope.launch {
+            layoutPreferenceDataStore.detailMediaFormatBadgesEnabled
+                .distinctUntilChanged()
+                .collectLatest { enabled ->
+                    _uiState.update { state ->
+                        if (state.mediaFormatBadgesEnabled == enabled) {
+                            state
+                        } else {
+                            state.copy(
+                                mediaFormatBadgesEnabled = enabled,
+                                mediaFormatBadges = if (enabled) state.mediaFormatBadges else DetailMediaFormatBadges()
+                            )
+                        }
+                    }
+                }
+        }
+
+        viewModelScope.launch {
+            layoutPreferenceDataStore.detailMediaBadgeStyle
+                .distinctUntilChanged()
+                .collectLatest { style ->
+                    _uiState.update { state ->
+                        if (state.mediaFormatBadgeStyle == style) state else state.copy(mediaFormatBadgeStyle = style)
+                    }
+                }
+        }
+
+        viewModelScope.launch {
+            layoutPreferenceDataStore.detailMediaBadgePosition
+                .distinctUntilChanged()
+                .collectLatest { position ->
+                    _uiState.update { state ->
+                        if (state.mediaFormatBadgePosition == position) state else state.copy(mediaFormatBadgePosition = position)
+                    }
+                }
+        }
+
+        viewModelScope.launch {
+            combine(
+                layoutPreferenceDataStore.detailMediaFormatBadgesEnabled.distinctUntilChanged(),
+                _uiState.map(::resolveMediaFormatProbeTarget).distinctUntilChanged()
+            ) { enabled, target ->
+                if (enabled) target else null
+            }.distinctUntilChanged().collectLatest { target ->
+                if (target == null) {
+                    mediaFormatProbeStreams.value = emptyList()
+                    return@collectLatest
+                }
+
+                val cached = runCatching {
+                    streamRepository.getCachedStreamsFromAllAddons(
+                        type = target.type,
+                        videoId = target.videoId,
+                        season = target.season,
+                        episode = target.episode
+                    )
+                }.getOrNull()
+
+                if (!cached.isNullOrEmpty()) {
+                    mediaFormatProbeStreams.value = cached
+                    return@collectLatest
+                }
+
+                mediaFormatProbeStreams.value = emptyList()
+                delay(450L)
+                runCatching {
+                    streamRepository.getStreamsFromAllAddons(
+                        type = target.type,
+                        videoId = target.videoId,
+                        season = target.season,
+                        episode = target.episode,
+                        contentId = target.contentId
+                    ).collect { result ->
+                        if (result is NetworkResult.Success) {
+                            mediaFormatProbeStreams.value = result.data
+                        }
+                    }
+                }.onFailure { error ->
+                    if (error is CancellationException) throw error
+                    Log.w(TAG, "Media format badge stream probe failed: ${error.message}")
+                }
+            }
+        }
+
+        val resolverSettingsFlow = combine(
+            layoutPreferenceDataStore.detailMediaFormatBadgesEnabled.distinctUntilChanged(),
+            layoutPreferenceDataStore.detailMatchTvVideoCapabilities.distinctUntilChanged(),
+            layoutPreferenceDataStore.detailMatchDeviceAudioCapabilities.distinctUntilChanged(),
+            layoutPreferenceDataStore.detailAudioCapabilityMode.distinctUntilChanged()
+        ) { enabled, matchTvVideo, matchDeviceAudio, audioMode ->
+            MediaFormatResolverSettings(
+                enabled = enabled,
+                matchTvVideo = matchTvVideo,
+                matchDeviceAudio = matchDeviceAudio,
+                audioMode = audioMode
+            )
+        }.distinctUntilChanged()
+
+        viewModelScope.launch(Dispatchers.Default) {
+            combine(
+                mediaFormatProbeStreams,
+                resolverSettingsFlow
+            ) { streams, settings ->
+                if (!settings.enabled || streams.isEmpty()) {
+                    DetailMediaFormatBadges()
+                } else {
+                    val capabilities = DeviceMediaCapabilitiesReader.read(context)
+                    DetailMediaFormatResolver.resolve(
+                        addonStreams = streams,
+                        capabilities = capabilities,
+                        matchTvVideoCapabilities = settings.matchTvVideo,
+                        matchDeviceAudioCapabilities = settings.matchDeviceAudio,
+                        audioCapabilityMode = settings.audioMode
+                    )
+                }
+            }.distinctUntilChanged().collect { badges ->
+                _uiState.update { state ->
+                    if (state.mediaFormatBadges == badges) state else state.copy(mediaFormatBadges = badges)
+                }
+            }
+        }
+    }
+
+    private fun resolveMediaFormatProbeTarget(state: MetaDetailsUiState): MediaFormatProbeTarget? {
+        val meta = state.meta ?: return null
+        val contentType = meta.apiType.ifBlank { itemType }.ifBlank { return null }
+        val isSeries = meta.isSeriesWithWatchableEpisodes()
+        return if (isSeries) {
+            val next = state.nextToWatch
+            val fallbackEpisode = meta.videos
+                .filter { (it.season ?: 0) > 0 }
+                .minWithOrNull(compareBy<Video>({ it.season ?: Int.MAX_VALUE }, { it.episode ?: Int.MAX_VALUE }))
+                ?: meta.videos.firstOrNull()
+            val targetVideoId = next?.nextVideoId ?: fallbackEpisode?.id ?: return null
+            val targetSeason = next?.nextSeason ?: fallbackEpisode?.season
+            val targetEpisode = next?.nextEpisode ?: fallbackEpisode?.episode
+            MediaFormatProbeTarget(
+                type = contentType,
+                videoId = targetVideoId,
+                season = targetSeason,
+                episode = targetEpisode,
+                contentId = meta.id
+            )
+        } else {
+            val targetVideoId = meta.id.ifBlank { return null }
+            MediaFormatProbeTarget(
+                type = contentType,
+                videoId = targetVideoId,
+                season = null,
+                episode = null,
+                contentId = meta.id
+            )
         }
     }
 

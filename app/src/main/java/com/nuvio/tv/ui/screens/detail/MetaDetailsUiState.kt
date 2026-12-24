@@ -2,6 +2,9 @@ package com.nuvio.tv.ui.screens.detail
 
 import com.nuvio.tv.core.tracking.TrackingMembershipRemovalConfirmation
 import com.nuvio.tv.domain.model.DetailImdbRatingsVisibility
+import com.nuvio.tv.domain.model.DetailMediaBadgePosition
+import com.nuvio.tv.domain.model.DetailMediaBadgeStyle
+import com.nuvio.tv.domain.model.DetailMediaFormatBadges
 import com.nuvio.tv.domain.model.EpisodeOptionsOverlayStyle
 import com.nuvio.tv.domain.model.Meta
 import com.nuvio.tv.domain.model.MetaPreview
@@ -81,6 +84,10 @@ data class MetaDetailsUiState(
     val overallRatingsVisibility: HomeImdbRatingsVisibility = HomeImdbRatingsVisibility.SHOW_ALL,
     val detailImdbRatingsVisibility: DetailImdbRatingsVisibility = DetailImdbRatingsVisibility.SHOW_ALL,
     val showFullReleaseDate: Boolean = true,
+    val mediaFormatBadgesEnabled: Boolean = true,
+    val mediaFormatBadgeStyle: DetailMediaBadgeStyle = DetailMediaBadgeStyle.OUTLINED,
+    val mediaFormatBadgePosition: DetailMediaBadgePosition = DetailMediaBadgePosition.TOP_DIRECTOR,
+    val mediaFormatBadges: DetailMediaFormatBadges = DetailMediaFormatBadges(),
     val moreLikeThis: List<MetaPreview> = emptyList(),
     val moreLikeThisSource: MoreLikeThisSource? = null,
     val collection: List<MetaPreview> = emptyList(),

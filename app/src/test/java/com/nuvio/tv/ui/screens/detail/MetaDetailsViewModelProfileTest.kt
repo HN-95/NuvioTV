@@ -309,6 +309,7 @@ class MetaDetailsViewModelProfileTest {
         return MetaDetailsViewModel(
             mockk(relaxed = true),
             mockk<MetaRepository>(relaxed = true) { every { getMetaFromAllAddons(any(), any()) } returns flowOf(NetworkResult.Success(meta)) },
+            mockk(relaxed = true),
             mockk<TmdbSettingsDataStore>(relaxed = true) { every { settings } returns MutableStateFlow(TmdbSettings()) },
             mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
             mockk<MDBListRepository>(relaxed = true) { every { isAvailable(any()) } returns false; every { cachedRatingsForMeta(any(), any(), any(), any()) } returns null },
@@ -324,6 +325,12 @@ class MetaDetailsViewModelProfileTest {
                 every { preferExternalMetaAddonDetail } returns MutableStateFlow(false)
                 every { showUnairedNextUp } returns MutableStateFlow(false)
                 every { nextUpFromFurthestEpisode } returns MutableStateFlow(false)
+                every { detailMediaFormatBadgesEnabled } returns MutableStateFlow(false)
+                every { detailMediaBadgeStyle } returns MutableStateFlow(com.nuvio.tv.domain.model.DetailMediaBadgeStyle.OUTLINED)
+                every { detailMediaBadgePosition } returns MutableStateFlow(com.nuvio.tv.domain.model.DetailMediaBadgePosition.TOP_DIRECTOR)
+                every { detailMatchTvVideoCapabilities } returns MutableStateFlow(true)
+                every { detailMatchDeviceAudioCapabilities } returns MutableStateFlow(true)
+                every { detailAudioCapabilityMode } returns MutableStateFlow(com.nuvio.tv.domain.model.DetailAudioCapabilityMode.HARDWARE_OUTPUT)
             },
             mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), profileManager,
             mockk<MetaDetailsSessionState>(relaxed = true) { every { getNextToWatch(any(), any(), any(), any()) } returns null },

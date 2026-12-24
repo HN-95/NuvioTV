@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -77,6 +78,9 @@ import android.util.Log
 import com.nuvio.tv.R
 import com.nuvio.tv.core.tracking.TrackingRatingState
 import com.nuvio.tv.domain.model.ContentType
+import com.nuvio.tv.domain.model.DetailMediaBadgePosition
+import com.nuvio.tv.domain.model.DetailMediaBadgeStyle
+import com.nuvio.tv.domain.model.DetailMediaFormatBadges
 import com.nuvio.tv.domain.model.Meta
 import com.nuvio.tv.domain.model.MDBListRatings
 import com.nuvio.tv.domain.model.Video
@@ -136,6 +140,10 @@ fun HeroContentSection(
     hideMetaInfoImdb: Boolean = false,
     tmdbRating: Float? = null,
     showFullReleaseDate: Boolean = true,
+    mediaFormatBadgesEnabled: Boolean = true,
+    mediaFormatBadgeStyle: DetailMediaBadgeStyle = DetailMediaBadgeStyle.OUTLINED,
+    mediaFormatBadgePosition: DetailMediaBadgePosition = DetailMediaBadgePosition.TOP_DIRECTOR,
+    mediaFormatBadges: DetailMediaFormatBadges = DetailMediaFormatBadges(),
     isTrailerPlaying: Boolean = false,
     playButtonFocusRequester: FocusRequester? = null,
     restorePlayFocusToken: Int = 0,
@@ -377,18 +385,53 @@ fun HeroContentSection(
 
                     Spacer(modifier = Modifier.height(NuvioTheme.spacing.lg))
 
-                    // Director/Writer line above description
-                    if (!creditLine.isNullOrBlank()) {
-                        Text(
-                            text = creditLine,
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                textDirection = creditLine.contentTextDirection()
-                            ),
-                            color = NuvioTheme.extendedColors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth(0.6f)
-                        )
+                    val showTopMediaBadges = mediaFormatBadgesEnabled &&
+                        mediaFormatBadgePosition == DetailMediaBadgePosition.TOP_DIRECTOR &&
+                        mediaFormatBadges.isNotEmpty
+                    val showBottomMediaBadges = mediaFormatBadgesEnabled &&
+                        mediaFormatBadgePosition == DetailMediaBadgePosition.BOTTOM_METADATA &&
+                        mediaFormatBadges.isNotEmpty
+
+                    // Director/Writer line (with optional inline media format badges) above description
+                    if (!creditLine.isNullOrBlank() || showTopMediaBadges) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth(0.75f)
+                                .heightIn(min = 24.dp),
+                            horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (!creditLine.isNullOrBlank()) {
+                                Text(
+                                    text = creditLine,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        textDirection = creditLine.contentTextDirection()
+                                    ),
+                                    color = NuvioTheme.extendedColors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                            }
+                            AnimatedVisibility(
+                                visible = showTopMediaBadges,
+                                enter = fadeIn(tween(durationMillis = 220)),
+                                exit = fadeOut(tween(durationMillis = 150))
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (!creditLine.isNullOrBlank()) {
+                                        MetaInfoDivider()
+                                    }
+                                    DetailMediaFormatBadgeGroup(
+                                        badges = mediaFormatBadges,
+                                        style = mediaFormatBadgeStyle
+                                    )
+                                }
+                            }
+                        }
                         Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
                     }
 
@@ -414,7 +457,10 @@ fun HeroContentSection(
                         meta = meta,
                         hideImdbRating = hideMetaInfoImdb,
                         showFullReleaseDate = showFullReleaseDate,
-                        tmdbRating = tmdbRating
+                        tmdbRating = tmdbRating,
+                        showBottomMediaBadges = showBottomMediaBadges,
+                        mediaFormatBadgeStyle = mediaFormatBadgeStyle,
+                        mediaFormatBadges = mediaFormatBadges
                     )
                 }
             }
@@ -701,7 +747,10 @@ private fun MetaInfoRow(
     meta: Meta,
     hideImdbRating: Boolean,
     showFullReleaseDate: Boolean = true,
-    tmdbRating: Float? = null
+    tmdbRating: Float? = null,
+    showBottomMediaBadges: Boolean = false,
+    mediaFormatBadgeStyle: DetailMediaBadgeStyle = DetailMediaBadgeStyle.OUTLINED,
+    mediaFormatBadges: DetailMediaFormatBadges = DetailMediaFormatBadges()
 ) {
     val context = LocalContext.current
     val genresText = remember(meta.genres) {
@@ -837,8 +886,14 @@ private fun MetaInfoRow(
             }
         }
 
-        // Secondary row: Runtime, Age Rating, Status, Country, Language
-        if (ageRatingBadge != null || statusBadge != null || secondaryItems.isNotEmpty()) {
+        // Secondary row: Runtime, Age Rating, Status, Country, Language (+ inline media format badges)
+        val inlineBottomMediaBadges = showBottomMediaBadges &&
+            mediaFormatBadgeStyle != DetailMediaBadgeStyle.FROSTED_GLASS
+        val separateBottomMediaBadgeRow = showBottomMediaBadges &&
+            mediaFormatBadgeStyle == DetailMediaBadgeStyle.FROSTED_GLASS
+        val hasSecondaryMetaItems = ageRatingBadge != null || statusBadge != null || secondaryItems.isNotEmpty()
+
+        if (hasSecondaryMetaItems || inlineBottomMediaBadges) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
                 verticalAlignment = Alignment.CenterVertically
@@ -874,7 +929,37 @@ private fun MetaInfoRow(
                         MetaInfoDivider()
                     }
                 }
+                AnimatedVisibility(
+                    visible = inlineBottomMediaBadges,
+                    enter = fadeIn(tween(durationMillis = 220)),
+                    exit = fadeOut(tween(durationMillis = 150))
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (hasSecondaryMetaItems) {
+                            MetaInfoDivider()
+                        }
+                        DetailMediaFormatBadgeGroup(
+                            badges = mediaFormatBadges,
+                            style = mediaFormatBadgeStyle
+                        )
+                    }
+                }
             }
+        }
+
+        AnimatedVisibility(
+            visible = separateBottomMediaBadgeRow,
+            enter = fadeIn(tween(durationMillis = 220)),
+            exit = fadeOut(tween(durationMillis = 150))
+        ) {
+            DetailMediaFormatBadgeGroup(
+                badges = mediaFormatBadges,
+                style = mediaFormatBadgeStyle,
+                modifier = Modifier.padding(top = 2.dp)
+            )
         }
     }
 }

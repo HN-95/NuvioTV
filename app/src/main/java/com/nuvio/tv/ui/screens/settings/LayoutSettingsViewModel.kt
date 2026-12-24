@@ -24,7 +24,10 @@ import com.nuvio.tv.domain.model.ContinueWatchingCardStyle
 import com.nuvio.tv.domain.model.ContinueWatchingClickAction
 import com.nuvio.tv.domain.model.ContinueWatchingSortMode
 import com.nuvio.tv.domain.model.DiscoverLocation
+import com.nuvio.tv.domain.model.DetailAudioCapabilityMode
 import com.nuvio.tv.domain.model.DetailImdbRatingsVisibility
+import com.nuvio.tv.domain.model.DetailMediaBadgePosition
+import com.nuvio.tv.domain.model.DetailMediaBadgeStyle
 import com.nuvio.tv.domain.model.EpisodeOptionsOverlayStyle
 import com.nuvio.tv.domain.model.FocusedPosterTrailerPlaybackTarget
 import com.nuvio.tv.domain.model.HomeLayout
@@ -91,6 +94,12 @@ data class LayoutSettingsUiState(
     val preferExternalMetaAddonDetail: Boolean = false,
     val hideUnreleasedContent: Boolean = false,
     val showFullReleaseDate: Boolean = true,
+    val detailMediaFormatBadgesEnabled: Boolean = true,
+    val detailMediaBadgeStyle: DetailMediaBadgeStyle = DetailMediaBadgeStyle.OUTLINED,
+    val detailMediaBadgePosition: DetailMediaBadgePosition = DetailMediaBadgePosition.TOP_DIRECTOR,
+    val detailMatchTvVideoCapabilities: Boolean = true,
+    val detailMatchDeviceAudioCapabilities: Boolean = true,
+    val detailAudioCapabilityMode: DetailAudioCapabilityMode = DetailAudioCapabilityMode.HARDWARE_OUTPUT,
     val nextUpFromFurthestEpisode: Boolean = true,
     val showUnairedNextUp: Boolean = true,
     val showPremieresInCw: Boolean = true,
@@ -166,6 +175,12 @@ sealed class LayoutSettingsEvent {
     data class SetPreferExternalMetaAddonDetail(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetHideUnreleasedContent(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetShowFullReleaseDate(val enabled: Boolean) : LayoutSettingsEvent()
+    data class SetDetailMediaFormatBadgesEnabled(val enabled: Boolean) : LayoutSettingsEvent()
+    data class SetDetailMediaBadgeStyle(val style: DetailMediaBadgeStyle) : LayoutSettingsEvent()
+    data class SetDetailMediaBadgePosition(val position: DetailMediaBadgePosition) : LayoutSettingsEvent()
+    data class SetDetailMatchTvVideoCapabilities(val enabled: Boolean) : LayoutSettingsEvent()
+    data class SetDetailMatchDeviceAudioCapabilities(val enabled: Boolean) : LayoutSettingsEvent()
+    data class SetDetailAudioCapabilityMode(val mode: DetailAudioCapabilityMode) : LayoutSettingsEvent()
     data class SetNextUpFromFurthestEpisode(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetShowUnairedNextUp(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetShowPremieresInCw(val enabled: Boolean) : LayoutSettingsEvent()
@@ -437,6 +452,36 @@ class LayoutSettingsViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            layoutPreferenceDataStore.detailMediaFormatBadgesEnabled.distinctUntilChanged().collectLatest { enabled ->
+                updateUiStateIfChanged { it.copy(detailMediaFormatBadgesEnabled = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.detailMediaBadgeStyle.distinctUntilChanged().collectLatest { style ->
+                updateUiStateIfChanged { it.copy(detailMediaBadgeStyle = style) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.detailMediaBadgePosition.distinctUntilChanged().collectLatest { position ->
+                updateUiStateIfChanged { it.copy(detailMediaBadgePosition = position) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.detailMatchTvVideoCapabilities.distinctUntilChanged().collectLatest { enabled ->
+                updateUiStateIfChanged { it.copy(detailMatchTvVideoCapabilities = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.detailMatchDeviceAudioCapabilities.distinctUntilChanged().collectLatest { enabled ->
+                updateUiStateIfChanged { it.copy(detailMatchDeviceAudioCapabilities = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.detailAudioCapabilityMode.distinctUntilChanged().collectLatest { mode ->
+                updateUiStateIfChanged { it.copy(detailAudioCapabilityMode = mode) }
+            }
+        }
+        viewModelScope.launch {
             layoutPreferenceDataStore.nextUpFromFurthestEpisode.collectLatest { enabled ->
                 updateUiStateIfChanged { it.copy(nextUpFromFurthestEpisode = enabled) }
             }
@@ -573,6 +618,12 @@ class LayoutSettingsViewModel @Inject constructor(
             is LayoutSettingsEvent.SetPreferExternalMetaAddonDetail -> setPreferExternalMetaAddonDetail(event.enabled)
             is LayoutSettingsEvent.SetHideUnreleasedContent -> setHideUnreleasedContent(event.enabled)
             is LayoutSettingsEvent.SetShowFullReleaseDate -> setShowFullReleaseDate(event.enabled)
+            is LayoutSettingsEvent.SetDetailMediaFormatBadgesEnabled -> setDetailMediaFormatBadgesEnabled(event.enabled)
+            is LayoutSettingsEvent.SetDetailMediaBadgeStyle -> setDetailMediaBadgeStyle(event.style)
+            is LayoutSettingsEvent.SetDetailMediaBadgePosition -> setDetailMediaBadgePosition(event.position)
+            is LayoutSettingsEvent.SetDetailMatchTvVideoCapabilities -> setDetailMatchTvVideoCapabilities(event.enabled)
+            is LayoutSettingsEvent.SetDetailMatchDeviceAudioCapabilities -> setDetailMatchDeviceAudioCapabilities(event.enabled)
+            is LayoutSettingsEvent.SetDetailAudioCapabilityMode -> setDetailAudioCapabilityMode(event.mode)
             is LayoutSettingsEvent.SetNextUpFromFurthestEpisode -> setNextUpFromFurthestEpisode(event.enabled)
             is LayoutSettingsEvent.SetShowUnairedNextUp -> setShowUnairedNextUp(event.enabled)
             is LayoutSettingsEvent.SetShowPremieresInCw -> setShowPremieresInCw(event.enabled)
@@ -994,6 +1045,48 @@ class LayoutSettingsViewModel @Inject constructor(
         if (_uiState.value.showFullReleaseDate == enabled) return
         viewModelScope.launch {
             layoutPreferenceDataStore.setShowFullReleaseDate(enabled)
+        }
+    }
+
+    private fun setDetailMediaFormatBadgesEnabled(enabled: Boolean) {
+        if (_uiState.value.detailMediaFormatBadgesEnabled == enabled) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setDetailMediaFormatBadgesEnabled(enabled)
+        }
+    }
+
+    private fun setDetailMediaBadgeStyle(style: DetailMediaBadgeStyle) {
+        if (_uiState.value.detailMediaBadgeStyle == style) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setDetailMediaBadgeStyle(style)
+        }
+    }
+
+    private fun setDetailMediaBadgePosition(position: DetailMediaBadgePosition) {
+        if (_uiState.value.detailMediaBadgePosition == position) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setDetailMediaBadgePosition(position)
+        }
+    }
+
+    private fun setDetailMatchTvVideoCapabilities(enabled: Boolean) {
+        if (_uiState.value.detailMatchTvVideoCapabilities == enabled) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setDetailMatchTvVideoCapabilities(enabled)
+        }
+    }
+
+    private fun setDetailMatchDeviceAudioCapabilities(enabled: Boolean) {
+        if (_uiState.value.detailMatchDeviceAudioCapabilities == enabled) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setDetailMatchDeviceAudioCapabilities(enabled)
+        }
+    }
+
+    private fun setDetailAudioCapabilityMode(mode: DetailAudioCapabilityMode) {
+        if (_uiState.value.detailAudioCapabilityMode == mode) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setDetailAudioCapabilityMode(mode)
         }
     }
 

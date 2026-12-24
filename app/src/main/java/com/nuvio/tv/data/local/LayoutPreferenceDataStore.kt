@@ -31,7 +31,10 @@ import com.nuvio.tv.domain.model.DEFAULT_CARD_DEPTH_SHEEN_STRENGTH
 import com.nuvio.tv.domain.model.DiscoverLocation
 import com.nuvio.tv.domain.model.EpisodeOptionsOverlayStyle
 import com.nuvio.tv.domain.model.FocusedPosterTrailerPlaybackTarget
+import com.nuvio.tv.domain.model.DetailAudioCapabilityMode
 import com.nuvio.tv.domain.model.DetailImdbRatingsVisibility
+import com.nuvio.tv.domain.model.DetailMediaBadgePosition
+import com.nuvio.tv.domain.model.DetailMediaBadgeStyle
 import com.nuvio.tv.domain.model.HomeLayout
 import com.nuvio.tv.domain.model.HomeImdbRatingsVisibility
 import kotlinx.coroutines.CoroutineScope
@@ -135,6 +138,12 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val modernHeroFullScreenBackdropKey = booleanPreferencesKey("modern_hero_full_screen_backdrop")
     private val hideUnreleasedContentKey = booleanPreferencesKey("hide_unreleased_content")
     private val showFullReleaseDateKey = booleanPreferencesKey("show_full_release_date")
+    private val detailMediaFormatBadgesEnabledKey = booleanPreferencesKey("detail_media_format_badges_enabled")
+    private val detailMediaBadgeStyleKey = stringPreferencesKey("detail_media_badge_style")
+    private val detailMediaBadgePositionKey = stringPreferencesKey("detail_media_badge_position")
+    private val detailMatchTvVideoCapabilitiesKey = booleanPreferencesKey("detail_match_tv_video_capabilities")
+    private val detailMatchDeviceAudioCapabilitiesKey = booleanPreferencesKey("detail_match_device_audio_capabilities")
+    private val detailAudioCapabilityModeKey = stringPreferencesKey("detail_audio_capability_mode")
     private val memoryOnlyVerticalScrollKey = booleanPreferencesKey("memory_only_vertical_scroll")
     private val smoothBringIntoViewEnabledKey = booleanPreferencesKey("smooth_bring_into_view_enabled")
     private val fastHorizontalNavigationEnabledKey = booleanPreferencesKey("fast_horizontal_navigation_enabled")
@@ -471,6 +480,36 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     val showFullReleaseDate: Flow<Boolean> = profileFlow { prefs ->
         prefs[showFullReleaseDateKey] ?: true
+    }
+
+    val detailMediaFormatBadgesEnabled: Flow<Boolean> = profileFlow { prefs ->
+        prefs[detailMediaFormatBadgesEnabledKey] ?: true
+    }
+
+    val detailMediaBadgeStyle: Flow<DetailMediaBadgeStyle> = profileFlow { prefs ->
+        val stored = prefs[detailMediaBadgeStyleKey] ?: DetailMediaBadgeStyle.OUTLINED.name
+        runCatching { DetailMediaBadgeStyle.valueOf(stored) }
+            .getOrDefault(DetailMediaBadgeStyle.OUTLINED)
+    }
+
+    val detailMediaBadgePosition: Flow<DetailMediaBadgePosition> = profileFlow { prefs ->
+        val stored = prefs[detailMediaBadgePositionKey] ?: DetailMediaBadgePosition.TOP_DIRECTOR.name
+        runCatching { DetailMediaBadgePosition.valueOf(stored) }
+            .getOrDefault(DetailMediaBadgePosition.TOP_DIRECTOR)
+    }
+
+    val detailMatchTvVideoCapabilities: Flow<Boolean> = profileFlow { prefs ->
+        prefs[detailMatchTvVideoCapabilitiesKey] ?: true
+    }
+
+    val detailMatchDeviceAudioCapabilities: Flow<Boolean> = profileFlow { prefs ->
+        prefs[detailMatchDeviceAudioCapabilitiesKey] ?: true
+    }
+
+    val detailAudioCapabilityMode: Flow<DetailAudioCapabilityMode> = profileFlow { prefs ->
+        val stored = prefs[detailAudioCapabilityModeKey] ?: DetailAudioCapabilityMode.HARDWARE_OUTPUT.name
+        runCatching { DetailAudioCapabilityMode.valueOf(stored) }
+            .getOrDefault(DetailAudioCapabilityMode.HARDWARE_OUTPUT)
     }
 
     val memoryOnlyVerticalScroll: Flow<Boolean> = profileFlow { prefs ->
@@ -966,6 +1005,42 @@ class LayoutPreferenceDataStore @Inject constructor(
     suspend fun setShowFullReleaseDate(enabled: Boolean) {
         store().edit { prefs ->
             prefs[showFullReleaseDateKey] = enabled
+        }
+    }
+
+    suspend fun setDetailMediaFormatBadgesEnabled(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[detailMediaFormatBadgesEnabledKey] = enabled
+        }
+    }
+
+    suspend fun setDetailMediaBadgeStyle(style: DetailMediaBadgeStyle) {
+        store().edit { prefs ->
+            prefs[detailMediaBadgeStyleKey] = style.name
+        }
+    }
+
+    suspend fun setDetailMediaBadgePosition(position: DetailMediaBadgePosition) {
+        store().edit { prefs ->
+            prefs[detailMediaBadgePositionKey] = position.name
+        }
+    }
+
+    suspend fun setDetailMatchTvVideoCapabilities(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[detailMatchTvVideoCapabilitiesKey] = enabled
+        }
+    }
+
+    suspend fun setDetailMatchDeviceAudioCapabilities(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[detailMatchDeviceAudioCapabilitiesKey] = enabled
+        }
+    }
+
+    suspend fun setDetailAudioCapabilityMode(mode: DetailAudioCapabilityMode) {
+        store().edit { prefs ->
+            prefs[detailAudioCapabilityModeKey] = mode.name
         }
     }
 

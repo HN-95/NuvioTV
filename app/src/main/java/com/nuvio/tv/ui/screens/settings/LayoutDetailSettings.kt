@@ -14,7 +14,10 @@ import com.nuvio.tv.R
 import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.core.streams.STREAM_BADGE_IMPORT_LIMIT
 import com.nuvio.tv.core.streams.StreamBadgePlacement
+import com.nuvio.tv.domain.model.DetailAudioCapabilityMode
 import com.nuvio.tv.domain.model.DetailImdbRatingsVisibility
+import com.nuvio.tv.domain.model.DetailMediaBadgePosition
+import com.nuvio.tv.domain.model.DetailMediaBadgeStyle
 import com.nuvio.tv.domain.model.EpisodeOptionsOverlayStyle
 
 @Composable
@@ -24,6 +27,9 @@ internal fun LayoutDetailPageSection(
 ) {
     var showOverlayStyleDialog by rememberSaveable { mutableStateOf(false) }
     var showRatingsDialog by rememberSaveable { mutableStateOf(false) }
+    var showMediaBadgeStyleDialog by rememberSaveable { mutableStateOf(false) }
+    var showMediaBadgePositionDialog by rememberSaveable { mutableStateOf(false) }
+    var showMediaAudioModeDialog by rememberSaveable { mutableStateOf(false) }
 
     SettingsSectionLabel(text = stringResource(R.string.layout_detail_group_episodes))
     SettingsActionRow(
@@ -156,6 +162,54 @@ internal fun LayoutDetailPageSection(
         onToggle = { onEvent(LayoutSettingsEvent.SetShowFullReleaseDate(!uiState.showFullReleaseDate)) }
     )
 
+    SettingsSectionLabel(text = stringResource(R.string.layout_detail_group_media_badges))
+    SettingsToggleRow(
+        title = stringResource(R.string.layout_detail_media_badges_enable),
+        subtitle = stringResource(R.string.layout_detail_media_badges_enable_sub),
+        checked = uiState.detailMediaFormatBadgesEnabled,
+        onToggle = {
+            onEvent(LayoutSettingsEvent.SetDetailMediaFormatBadgesEnabled(!uiState.detailMediaFormatBadgesEnabled))
+        }
+    )
+    if (uiState.detailMediaFormatBadgesEnabled) {
+        SettingsActionRow(
+            title = stringResource(R.string.layout_detail_media_badges_style),
+            subtitle = stringResource(R.string.layout_detail_media_badges_style_sub),
+            value = detailMediaBadgeStyleLabel(uiState.detailMediaBadgeStyle),
+            onClick = { showMediaBadgeStyleDialog = true }
+        )
+        SettingsActionRow(
+            title = stringResource(R.string.layout_detail_media_badges_position),
+            subtitle = stringResource(R.string.layout_detail_media_badges_position_sub),
+            value = detailMediaBadgePositionLabel(uiState.detailMediaBadgePosition),
+            onClick = { showMediaBadgePositionDialog = true }
+        )
+        SettingsToggleRow(
+            title = stringResource(R.string.layout_detail_media_badges_match_tv_video),
+            subtitle = stringResource(R.string.layout_detail_media_badges_match_tv_video_sub),
+            checked = uiState.detailMatchTvVideoCapabilities,
+            onToggle = {
+                onEvent(LayoutSettingsEvent.SetDetailMatchTvVideoCapabilities(!uiState.detailMatchTvVideoCapabilities))
+            }
+        )
+        SettingsToggleRow(
+            title = stringResource(R.string.layout_detail_media_badges_match_device_audio),
+            subtitle = stringResource(R.string.layout_detail_media_badges_match_device_audio_sub),
+            checked = uiState.detailMatchDeviceAudioCapabilities,
+            onToggle = {
+                onEvent(LayoutSettingsEvent.SetDetailMatchDeviceAudioCapabilities(!uiState.detailMatchDeviceAudioCapabilities))
+            }
+        )
+        if (uiState.detailMatchDeviceAudioCapabilities) {
+            SettingsActionRow(
+                title = stringResource(R.string.layout_detail_media_badges_audio_mode),
+                subtitle = stringResource(R.string.layout_detail_media_badges_audio_mode_sub),
+                value = detailAudioCapabilityModeLabel(uiState.detailAudioCapabilityMode),
+                onClick = { showMediaAudioModeDialog = true }
+            )
+        }
+    }
+
     if (showOverlayStyleDialog) {
         EpisodeOptionsOverlayStyleDialog(
             currentStyle = uiState.episodeOptionsOverlayStyle,
@@ -174,6 +228,36 @@ internal fun LayoutDetailPageSection(
                 showRatingsDialog = false
             },
             onDismiss = { showRatingsDialog = false }
+        )
+    }
+    if (showMediaBadgeStyleDialog) {
+        DetailMediaBadgeStyleDialog(
+            currentStyle = uiState.detailMediaBadgeStyle,
+            onStyleSelected = { style ->
+                onEvent(LayoutSettingsEvent.SetDetailMediaBadgeStyle(style))
+                showMediaBadgeStyleDialog = false
+            },
+            onDismiss = { showMediaBadgeStyleDialog = false }
+        )
+    }
+    if (showMediaBadgePositionDialog) {
+        DetailMediaBadgePositionDialog(
+            currentPosition = uiState.detailMediaBadgePosition,
+            onPositionSelected = { position ->
+                onEvent(LayoutSettingsEvent.SetDetailMediaBadgePosition(position))
+                showMediaBadgePositionDialog = false
+            },
+            onDismiss = { showMediaBadgePositionDialog = false }
+        )
+    }
+    if (showMediaAudioModeDialog) {
+        DetailAudioCapabilityModeDialog(
+            currentMode = uiState.detailAudioCapabilityMode,
+            onModeSelected = { mode ->
+                onEvent(LayoutSettingsEvent.SetDetailAudioCapabilityMode(mode))
+                showMediaAudioModeDialog = false
+            },
+            onDismiss = { showMediaAudioModeDialog = false }
         )
     }
 }
@@ -421,5 +505,131 @@ private fun EpisodeOptionsOverlayStyleDialog(
         onDismiss = onDismiss,
         width = 460.dp,
         maxHeight = 380.dp
+    )
+}
+
+@Composable
+private fun detailMediaBadgeStyleLabel(style: DetailMediaBadgeStyle): String =
+    when (style) {
+        DetailMediaBadgeStyle.OUTLINED -> stringResource(R.string.layout_detail_media_badges_style_outlined)
+        DetailMediaBadgeStyle.PREMIUM_MARKS -> stringResource(R.string.layout_detail_media_badges_style_premium)
+        DetailMediaBadgeStyle.FROSTED_GLASS -> stringResource(R.string.layout_detail_media_badges_style_frosted)
+        DetailMediaBadgeStyle.UNIFIED_CAPSULE -> stringResource(R.string.layout_detail_media_badges_style_capsule)
+    }
+
+@Composable
+private fun detailMediaBadgePositionLabel(position: DetailMediaBadgePosition): String =
+    when (position) {
+        DetailMediaBadgePosition.TOP_DIRECTOR -> stringResource(R.string.layout_detail_media_badges_position_top)
+        DetailMediaBadgePosition.BOTTOM_METADATA -> stringResource(R.string.layout_detail_media_badges_position_bottom)
+    }
+
+@Composable
+private fun detailAudioCapabilityModeLabel(mode: DetailAudioCapabilityMode): String =
+    when (mode) {
+        DetailAudioCapabilityMode.HARDWARE_OUTPUT -> stringResource(R.string.layout_detail_media_badges_audio_mode_hardware)
+        DetailAudioCapabilityMode.HARDWARE_AND_SOFTWARE -> stringResource(R.string.layout_detail_media_badges_audio_mode_hybrid)
+    }
+
+@Composable
+private fun DetailMediaBadgeStyleDialog(
+    currentStyle: DetailMediaBadgeStyle,
+    onStyleSelected: (DetailMediaBadgeStyle) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val options = listOf(
+        SettingsPickerOption(
+            DetailMediaBadgeStyle.OUTLINED,
+            stringResource(R.string.layout_detail_media_badges_style_outlined),
+            stringResource(R.string.layout_detail_media_badges_style_outlined_desc)
+        ),
+        SettingsPickerOption(
+            DetailMediaBadgeStyle.PREMIUM_MARKS,
+            stringResource(R.string.layout_detail_media_badges_style_premium),
+            stringResource(R.string.layout_detail_media_badges_style_premium_desc)
+        ),
+        SettingsPickerOption(
+            DetailMediaBadgeStyle.FROSTED_GLASS,
+            stringResource(R.string.layout_detail_media_badges_style_frosted),
+            stringResource(R.string.layout_detail_media_badges_style_frosted_desc)
+        ),
+        SettingsPickerOption(
+            DetailMediaBadgeStyle.UNIFIED_CAPSULE,
+            stringResource(R.string.layout_detail_media_badges_style_capsule),
+            stringResource(R.string.layout_detail_media_badges_style_capsule_desc)
+        )
+    )
+
+    SettingsSingleChoiceDialog(
+        title = stringResource(R.string.layout_detail_media_badges_style),
+        subtitle = stringResource(R.string.layout_detail_media_badges_style_sub),
+        options = options,
+        selectedValue = currentStyle,
+        onOptionSelected = onStyleSelected,
+        onDismiss = onDismiss,
+        width = 500.dp,
+        maxHeight = 460.dp
+    )
+}
+
+@Composable
+private fun DetailMediaBadgePositionDialog(
+    currentPosition: DetailMediaBadgePosition,
+    onPositionSelected: (DetailMediaBadgePosition) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val options = listOf(
+        SettingsPickerOption(
+            DetailMediaBadgePosition.TOP_DIRECTOR,
+            stringResource(R.string.layout_detail_media_badges_position_top),
+            stringResource(R.string.layout_detail_media_badges_position_top_desc)
+        ),
+        SettingsPickerOption(
+            DetailMediaBadgePosition.BOTTOM_METADATA,
+            stringResource(R.string.layout_detail_media_badges_position_bottom),
+            stringResource(R.string.layout_detail_media_badges_position_bottom_desc)
+        )
+    )
+
+    SettingsSingleChoiceDialog(
+        title = stringResource(R.string.layout_detail_media_badges_position),
+        subtitle = stringResource(R.string.layout_detail_media_badges_position_sub),
+        options = options,
+        selectedValue = currentPosition,
+        onOptionSelected = onPositionSelected,
+        onDismiss = onDismiss,
+        width = 480.dp,
+        maxHeight = 320.dp
+    )
+}
+
+@Composable
+private fun DetailAudioCapabilityModeDialog(
+    currentMode: DetailAudioCapabilityMode,
+    onModeSelected: (DetailAudioCapabilityMode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val options = listOf(
+        SettingsPickerOption(
+            DetailAudioCapabilityMode.HARDWARE_OUTPUT,
+            stringResource(R.string.layout_detail_media_badges_audio_mode_hardware),
+            stringResource(R.string.layout_detail_media_badges_audio_mode_hardware_desc)
+        ),
+        SettingsPickerOption(
+            DetailAudioCapabilityMode.HARDWARE_AND_SOFTWARE,
+            stringResource(R.string.layout_detail_media_badges_audio_mode_hybrid),
+            stringResource(R.string.layout_detail_media_badges_audio_mode_hybrid_desc)
+        )
+    )
+
+    SettingsSingleChoiceDialog(
+        title = stringResource(R.string.layout_detail_media_badges_audio_mode),
+        subtitle = stringResource(R.string.layout_detail_media_badges_audio_mode_sub),
+        options = options,
+        selectedValue = currentMode,
+        onOptionSelected = onModeSelected,
+        onDismiss = onDismiss,
+        width = 520.dp,
+        maxHeight = 360.dp
     )
 }
