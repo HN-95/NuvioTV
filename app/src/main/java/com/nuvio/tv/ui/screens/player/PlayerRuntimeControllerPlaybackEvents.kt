@@ -2479,6 +2479,9 @@ fun PlayerRuntimeController.onEvent(
         is PlayerEvent.OnSetSubtitleCustomizeAss -> {
             scope.launch { playerSettingsDataStore.setSubtitleCustomizeAss(event.enabled) }
         }
+        is PlayerEvent.OnSetSubtitlePreferAddonSubtitles -> {
+            scope.launch { playerSettingsDataStore.setSubtitlePreferAddonSubtitles(event.enabled) }
+        }
         PlayerEvent.OnResetSubtitleDefaults -> {
             val editingHdr = _uiState.value.isEditingHdrSubtitleStyle
             val ass = _uiState.value.isAssSubtitleStyleActive

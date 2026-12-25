@@ -136,20 +136,39 @@ internal fun SubtitleStyleSidePanel(
                     style = MaterialTheme.typography.titleMedium,
                     color = Color.White
                 )
-                if (supportsAssStyleCustomization) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = stringResource(R.string.subtitle_style_customize_ass),
+                            text = stringResource(R.string.sub_prefer_addon_subtitles),
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White.copy(alpha = 0.8f)
                         )
                         SubtitleStyleToggleButton(
-                            isEnabled = subtitleStyle.customizeAss,
-                            onClick = { onEvent(PlayerEvent.OnSetSubtitleCustomizeAss(!subtitleStyle.customizeAss)) }
+                            isEnabled = subtitleStyle.preferAddonSubtitles,
+                            onClick = { onEvent(PlayerEvent.OnSetSubtitlePreferAddonSubtitles(!subtitleStyle.preferAddonSubtitles)) }
                         )
+                    }
+                    if (supportsAssStyleCustomization) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.subtitle_style_customize_ass),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.8f)
+                            )
+                            SubtitleStyleToggleButton(
+                                isEnabled = subtitleStyle.customizeAss,
+                                onClick = { onEvent(PlayerEvent.OnSetSubtitleCustomizeAss(!subtitleStyle.customizeAss)) }
+                            )
+                        }
                     }
                 }
             }

@@ -333,6 +333,10 @@ class PlaybackSettingsViewModel @Inject constructor(
         playerSettingsDataStore.setUseForcedSubtitles(enabled)
     }
 
+    suspend fun setSubtitlePreferAddonSubtitles(enabled: Boolean) {
+        playerSettingsDataStore.setSubtitlePreferAddonSubtitles(enabled)
+    }
+
     suspend fun setSubtitleShowOnlyPreferredLanguages(enabled: Boolean) {
         playerSettingsDataStore.setSubtitleShowOnlyPreferredLanguages(enabled)
     }
@@ -665,6 +669,10 @@ class PlaybackSettingsViewModel @Inject constructor(
 
     suspend fun setStreamReuseLastLinkCacheHours(hours: Int) {
         playerSettingsDataStore.setStreamReuseLastLinkCacheHours(hours)
+    }
+
+    suspend fun setExcludeUntrustedReleaseGroups(enabled: Boolean) {
+        playerSettingsDataStore.setExcludeUntrustedReleaseGroups(enabled)
     }
 
     suspend fun setVodCacheSizeMode(mode: VodCacheSizeMode) {

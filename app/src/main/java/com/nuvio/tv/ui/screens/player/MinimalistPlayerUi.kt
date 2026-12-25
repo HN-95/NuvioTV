@@ -2924,6 +2924,16 @@ private fun MinimalistSubtitleSettingsPage(
                 .fillMaxWidth()
                 .dpadRepeatThrottle()
         ) {
+            item(key = "prefer_addon_subtitles") {
+                MinimalistSubtitleSwitchRow(
+                    title = stringResource(R.string.sub_prefer_addon_subtitles),
+                    checked = subtitleStyle.preferAddonSubtitles,
+                    onToggle = {
+                        onStyleEvent(PlayerEvent.OnSetSubtitlePreferAddonSubtitles(!subtitleStyle.preferAddonSubtitles))
+                    }
+                )
+            }
+
             if (supportsAssStyleCustomization) {
                 item(key = "customize_ass") {
                     MinimalistSubtitleSwitchRow(

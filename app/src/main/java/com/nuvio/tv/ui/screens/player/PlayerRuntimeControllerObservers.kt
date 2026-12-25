@@ -184,6 +184,7 @@ internal fun PlayerRuntimeController.fetchAddonSubtitles() {
                     }
                 )
             }
+            tryAutoSelectPreferredSubtitleFromAvailableTracks()
         }
     }
 }
@@ -543,12 +544,14 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             val subtitlePreferenceChanged =
                 lastSubtitlePreferredLanguage != settings.subtitleStyle.preferredLanguage ||
                     lastSubtitleSecondaryLanguage != settings.subtitleStyle.secondaryPreferredLanguage ||
-                    lastUseForcedSubtitles != settings.subtitleStyle.useForcedSubtitles
+                    lastUseForcedSubtitles != settings.subtitleStyle.useForcedSubtitles ||
+                    lastPreferAddonSubtitles != settings.subtitleStyle.preferAddonSubtitles
             if (subtitlePreferenceChanged) {
                 if (!subtitleDisabledByPersistedPreference && !subtitleAddonRestoredByPersistedPreference) autoSubtitleSelected = false
                 lastSubtitlePreferredLanguage = settings.subtitleStyle.preferredLanguage
                 lastSubtitleSecondaryLanguage = settings.subtitleStyle.secondaryPreferredLanguage
                 lastUseForcedSubtitles = settings.subtitleStyle.useForcedSubtitles
+                lastPreferAddonSubtitles = settings.subtitleStyle.preferAddonSubtitles
                 tryAutoSelectPreferredSubtitleFromAvailableTracks()
             }
 

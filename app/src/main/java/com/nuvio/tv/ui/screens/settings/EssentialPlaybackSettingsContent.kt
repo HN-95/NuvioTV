@@ -21,6 +21,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.tv.R
+import com.nuvio.tv.core.streams.UntrustedReleaseGroupFilter
 import com.nuvio.tv.data.local.AudioLanguageOption
 import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.data.local.SubtitleLanguageOption
@@ -107,6 +108,21 @@ fun EssentialPlaybackSettingsContent(
                         enabled = settings != null
                     )
                     SettingsToggleRow(
+                        title = stringResource(R.string.stream_exclude_untrusted_groups),
+                        subtitle = stringResource(
+                            R.string.stream_exclude_untrusted_groups_sub,
+                            UntrustedReleaseGroupFilter.UNTRUSTED_RELEASE_GROUP_COUNT
+                        ),
+                        checked = settings?.excludeUntrustedReleaseGroups == true,
+                        onToggle = {
+                            val current = settings ?: return@SettingsToggleRow
+                            coroutineScope.launch {
+                                viewModel.setExcludeUntrustedReleaseGroups(!current.excludeUntrustedReleaseGroups)
+                            }
+                        },
+                        enabled = settings != null
+                    )
+                    SettingsToggleRow(
                         title = stringResource(R.string.essential_p2p_streams),
                         subtitle = stringResource(R.string.essential_p2p_streams_subtitle),
                         checked = torrentSettings?.p2pEnabled == true,
@@ -138,6 +154,16 @@ fun EssentialPlaybackSettingsContent(
                         onToggle = {
                             val current = settings ?: return@SettingsToggleRow
                             coroutineScope.launch { viewModel.setUseForcedSubtitles(!current.subtitleStyle.useForcedSubtitles) }
+                        },
+                        enabled = settings != null
+                    )
+                    SettingsToggleRow(
+                        title = stringResource(R.string.sub_prefer_addon_subtitles),
+                        subtitle = stringResource(R.string.sub_prefer_addon_subtitles_desc),
+                        checked = settings?.subtitleStyle?.preferAddonSubtitles == true,
+                        onToggle = {
+                            val current = settings ?: return@SettingsToggleRow
+                            coroutineScope.launch { viewModel.setSubtitlePreferAddonSubtitles(!current.subtitleStyle.preferAddonSubtitles) }
                         },
                         enabled = settings != null
                     )

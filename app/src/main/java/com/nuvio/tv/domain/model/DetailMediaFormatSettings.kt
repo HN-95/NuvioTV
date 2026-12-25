@@ -23,7 +23,7 @@ enum class DetailResolutionBadge(
 ) {
     UHD_4K("4K", "4K UHD"),
     QHD_1440P("1440p", "1440p"),
-    FHD_1080P("HD", "1080p HD"),
+    FHD_1080P("FHD", "1080p FHD"),
     HD_720P("720p", "720p"),
     SD("SD", "SD")
 }

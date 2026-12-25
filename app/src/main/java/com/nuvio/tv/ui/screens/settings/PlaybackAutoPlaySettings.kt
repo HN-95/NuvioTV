@@ -63,6 +63,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.core.build.AppFeaturePolicy
+import com.nuvio.tv.core.streams.UntrustedReleaseGroupFilter
 import com.nuvio.tv.data.local.PlayerPreference
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.NextEpisodeThresholdMode
@@ -211,6 +212,16 @@ internal fun PlaybackStreamSelectionSection(
         subtitle = stringResource(R.string.autoplay_preload_next_episode_sub),
         checked = settings.preloadNextEpisodeSources,
         onToggle = { onUpdate { setPreloadNextEpisodeSources(!settings.preloadNextEpisodeSources) } }
+    )
+
+    SettingsToggleRow(
+        title = stringResource(R.string.stream_exclude_untrusted_groups),
+        subtitle = stringResource(
+            R.string.stream_exclude_untrusted_groups_sub,
+            UntrustedReleaseGroupFilter.UNTRUSTED_RELEASE_GROUP_COUNT
+        ),
+        checked = settings.excludeUntrustedReleaseGroups,
+        onToggle = { onUpdate { setExcludeUntrustedReleaseGroups(!settings.excludeUntrustedReleaseGroups) } }
     )
 
     SettingsToggleRow(

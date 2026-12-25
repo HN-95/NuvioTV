@@ -870,8 +870,11 @@ internal fun PlayerRuntimeController.initializePlayer(
                         setParameters(buildUponParameters().setPreferredTextLanguage(locale.isO3Language))
                     }
                 }
-                // Forced mode: disable ExoPlayer auto text selection; our logic handles it.
-                if (playerSettings.subtitleStyle.useForcedSubtitles) {
+                // Forced mode or prefer-addon-subtitles mode: disable ExoPlayer auto text
+                // selection so our logic selects the right track (or waits for addon subtitles).
+                if (playerSettings.subtitleStyle.useForcedSubtitles ||
+                    playerSettings.subtitleStyle.preferAddonSubtitles
+                ) {
                     setParameters(buildUponParameters().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true))
                 }
                 // When forced subtitles are disabled, tell ExoPlayer to ignore

@@ -2286,6 +2286,7 @@ fun PlayerScreen(
                     onEvent = { event ->
                         val allowed = !isAssStyleRestricted ||
                             event is PlayerEvent.OnSetSubtitleSize ||
+                            event is PlayerEvent.OnSetSubtitlePreferAddonSubtitles ||
                             (supportsAssStyleCustomization && event is PlayerEvent.OnSetSubtitleCustomizeAss)
                         if (allowed) viewModel.onEvent(event)
                     },
@@ -2400,6 +2401,7 @@ fun PlayerScreen(
                 onStyleEvent = { event ->
                     val allowed = !isAssStyleRestricted ||
                         event is PlayerEvent.OnSetSubtitleSize ||
+                        event is PlayerEvent.OnSetSubtitlePreferAddonSubtitles ||
                         (supportsAssStyleCustomization && event is PlayerEvent.OnSetSubtitleCustomizeAss)
                     if (allowed) viewModel.onEvent(event)
                 },

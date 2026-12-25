@@ -373,11 +373,49 @@ class StreamRepositoryPluginIsolationTest {
         assertTrue(groups.single { it.addonName == "Fast Addon" }.streams.all { it.pluginSourceName == null })
     }
 
+    @Test
+    fun `excludeUntrustedReleaseGroups filters untrusted links on delivery without breaking cache`() = runTest {
+        val playerSettings = MutableStateFlow(com.nuvio.tv.data.local.PlayerSettings(excludeUntrustedReleaseGroups = true))
+        val harness = newHarness(enabledScrapers = emptyList(), playerSettingsFlow = playerSettings)
+        coEvery { harness.api.getStreams(any()) } returns Response.success(
+            StreamResponseDto(
+                streams = listOf(
+                    StreamDto(
+                        name = "Torrentio 1080p",
+                        title = "Dune.Part.Two.2024.1080p.WEBRip.x264-[YTS.MX].mp4",
+                        url = "https://stream.example/yts.mp4"
+                    ),
+                    StreamDto(
+                        name = "Torrentio 4K",
+                        title = "Dune.Part.Two.2024.2160p.WEB-DL.H265-FLUX.mkv",
+                        url = "https://stream.example/flux.mkv"
+                    )
+                )
+            )
+        )
+
+        val filtered = (harness.repository.getStreamsFromAllAddons(
+            type = "movie",
+            videoId = "tt15239678"
+        ).toList().last() as NetworkResult.Success).data
+        assertEquals(1, filtered.single().streams.size)
+        assertEquals("https://stream.example/flux.mkv", filtered.single().streams.single().url)
+
+        // Toggling off immediately exposes the cached stream without re-fetching.
+        playerSettings.value = com.nuvio.tv.data.local.PlayerSettings(excludeUntrustedReleaseGroups = false)
+        val unfilteredCached = harness.repository.getCachedStreamsFromAllAddons(
+            type = "movie",
+            videoId = "tt15239678"
+        )
+        assertEquals(2, unfilteredCached?.single()?.streams?.size)
+    }
+
     private fun newHarness(enabledScrapers: List<ScraperInfo>,
         sources: MutableStateFlow<UsenetSourceConfiguration> = MutableStateFlow(UsenetSourceConfiguration()),
         usenetResults: Flow<BuiltInUsenetResult> = emptyFlow(),
         addons: List<Addon> = listOf(compatibleAddon()),
-        serverSources: List<ServerStreamSource> = emptyList()
+        serverSources: List<ServerStreamSource> = emptyList(),
+        playerSettingsFlow: Flow<com.nuvio.tv.data.local.PlayerSettings> = flowOf(com.nuvio.tv.data.local.PlayerSettings())
     ): Harness {
         val addon = compatibleAddon()
         val api = mockk<AddonApi>()
@@ -408,6 +446,8 @@ class StreamRepositoryPluginIsolationTest {
         val tmdbService = mockk<TmdbService>(relaxed = true)
         val debridSettingsDataStore = mockk<DebridSettingsDataStore>()
         every { debridSettingsDataStore.settings } returns flowOf(DebridSettings())
+        val playerSettingsDataStore = mockk<com.nuvio.tv.data.local.PlayerSettingsDataStore>()
+        every { playerSettingsDataStore.playerSettings } returns playerSettingsFlow
         val presentation = mockk<DebridStreamPresentation>()
         every { presentation.apply(any(), any<DebridSettings>(), any(), any()) } answers {
             firstArg<List<AddonStreams>>()
@@ -428,6 +468,7 @@ class StreamRepositoryPluginIsolationTest {
                 pluginManager = pluginManager,
                 profileManager = profileManager,
                 debridSettingsDataStore = debridSettingsDataStore,
+                playerSettingsDataStore = playerSettingsDataStore,
                 tmdbService = tmdbService,
                 debridStreamPresentation = presentation,
                 localDebridAvailabilityService = availability,

@@ -1243,6 +1243,21 @@ private fun SubtitleStyleRail(
                     }
                 }
             }
+            item {
+                OverlaySectionCard(
+                    title = stringResource(R.string.sub_prefer_addon_subtitles)
+                ) {
+                    ToggleChip(
+                        label = if (subtitleStyle.preferAddonSubtitles) stringResource(R.string.subtitle_style_on) else stringResource(R.string.subtitle_style_off),
+                        isEnabled = subtitleStyle.preferAddonSubtitles,
+                        onMoveLeft = onMoveLeft,
+                        focusRequester = focusRequesters[StyleFocusKey.PreferAddonSubtitles],
+                        focusKey = StyleFocusKey.PreferAddonSubtitles,
+                        onFocused = onStyleFocused,
+                        onClick = { onEvent(PlayerEvent.OnSetSubtitlePreferAddonSubtitles(!subtitleStyle.preferAddonSubtitles)) }
+                    )
+                }
+            }
             if (supportsAssStyleCustomization) {
                 item {
                     OverlaySectionCard(
@@ -2179,6 +2194,7 @@ private fun overlaySwatchColorLabel(color: Color): String {
 }
 
 internal object StyleFocusKey {
+    const val PreferAddonSubtitles = "prefer_addon_subtitles"
     const val CustomizeAss = "customize_ass"
     const val FontSizeDecrease = "font_size_decrease"
     const val FontSizeIncrease = "font_size_increase"
@@ -2219,42 +2235,45 @@ private fun String.isHdrBrightnessFocusKey(): Boolean =
 
 private fun String.isAssAlwaysEnabledFocusKey(supportsAssStyleCustomization: Boolean): Boolean =
     this == StyleFocusKey.DelaySet ||
+        this == StyleFocusKey.PreferAddonSubtitles ||
         this == StyleFocusKey.FontSizeDecrease ||
         this == StyleFocusKey.FontSizeIncrease ||
         (supportsAssStyleCustomization && this == StyleFocusKey.CustomizeAss)
 
-/** Optional ASS toggle sits after delay, and HDR brightness sits right after opacity. */
+/** Prefer-addon toggle sits after delay, optional ASS toggle sits after that, and HDR brightness sits right after opacity. */
 private fun styleListIndexForFocusKey(
     focusKey: String,
     hasHdrBrightnessItem: Boolean,
     hasCustomizeAssItem: Boolean
 ): Int {
     if (focusKey == StyleFocusKey.DelaySet) return 0
-    if (focusKey == StyleFocusKey.CustomizeAss) return if (hasCustomizeAssItem) 1 else 0
+    if (focusKey == StyleFocusKey.PreferAddonSubtitles) return 1
+    if (focusKey == StyleFocusKey.CustomizeAss) return if (hasCustomizeAssItem) 2 else 1
     val customizeOffset = if (hasCustomizeAssItem) 1 else 0
-    if (focusKey.isHdrBrightnessFocusKey()) return 6 + customizeOffset
+    if (focusKey.isHdrBrightnessFocusKey()) return 7 + customizeOffset
     val index = styleListIndexForFocusKey(focusKey)
-    val hdrOffset = if (hasHdrBrightnessItem && index >= 6) 1 else 0
+    val hdrOffset = if (hasHdrBrightnessItem && index >= 7) 1 else 0
     return index + customizeOffset + hdrOffset
 }
 
 private fun styleListIndexForFocusKey(focusKey: String): Int {
     return when {
         focusKey == StyleFocusKey.DelaySet -> 0
-        focusKey == StyleFocusKey.FontSizeDecrease || focusKey == StyleFocusKey.FontSizeIncrease -> 1
-        focusKey == StyleFocusKey.FontDecrease || focusKey == StyleFocusKey.FontIncrease -> 2
-        focusKey == StyleFocusKey.Bold -> 3
-        focusKey.startsWith("${StyleFocusKey.TextColorPrefix}:") -> 4
-        focusKey == StyleFocusKey.OpacityDecrease || focusKey == StyleFocusKey.OpacityIncrease -> 5
+        focusKey == StyleFocusKey.PreferAddonSubtitles -> 1
+        focusKey == StyleFocusKey.FontSizeDecrease || focusKey == StyleFocusKey.FontSizeIncrease -> 2
+        focusKey == StyleFocusKey.FontDecrease || focusKey == StyleFocusKey.FontIncrease -> 3
+        focusKey == StyleFocusKey.Bold -> 4
+        focusKey.startsWith("${StyleFocusKey.TextColorPrefix}:") -> 5
+        focusKey == StyleFocusKey.OpacityDecrease || focusKey == StyleFocusKey.OpacityIncrease -> 6
         focusKey.startsWith("${StyleFocusKey.BackgroundColorPrefix}:") ||
             focusKey == StyleFocusKey.BackgroundOpacityDecrease || focusKey == StyleFocusKey.BackgroundOpacityIncrease ||
-            focusKey == StyleFocusKey.RoundnessDecrease || focusKey == StyleFocusKey.RoundnessIncrease -> 6
-        focusKey == StyleFocusKey.OutlineToggle || focusKey.startsWith("${StyleFocusKey.OutlineColorPrefix}:") -> 7
+            focusKey == StyleFocusKey.RoundnessDecrease || focusKey == StyleFocusKey.RoundnessIncrease -> 7
+        focusKey == StyleFocusKey.OutlineToggle || focusKey.startsWith("${StyleFocusKey.OutlineColorPrefix}:") -> 8
         focusKey == StyleFocusKey.ShadowToggle ||
             focusKey == StyleFocusKey.ShadowOpacityDecrease || focusKey == StyleFocusKey.ShadowOpacityIncrease ||
-            focusKey == StyleFocusKey.ShadowSizeDecrease || focusKey == StyleFocusKey.ShadowSizeIncrease -> 8
-        focusKey == StyleFocusKey.OffsetDecrease || focusKey == StyleFocusKey.OffsetIncrease -> 9
-        focusKey == StyleFocusKey.Reset -> 10
+            focusKey == StyleFocusKey.ShadowSizeDecrease || focusKey == StyleFocusKey.ShadowSizeIncrease -> 9
+        focusKey == StyleFocusKey.OffsetDecrease || focusKey == StyleFocusKey.OffsetIncrease -> 10
+        focusKey == StyleFocusKey.Reset -> 11
         else -> 0
     }
 }
@@ -2268,6 +2287,7 @@ private fun rememberFocusRequesterMap(keys: List<String>): Map<String, FocusRequ
 private fun rememberStyleFocusRequesters(): Map<String, FocusRequester> {
     return remember {
         listOf(
+            StyleFocusKey.PreferAddonSubtitles,
             StyleFocusKey.CustomizeAss,
             StyleFocusKey.FontSizeDecrease,
             StyleFocusKey.FontSizeIncrease,

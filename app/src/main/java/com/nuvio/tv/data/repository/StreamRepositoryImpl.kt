@@ -66,6 +66,7 @@ class StreamRepositoryImpl @Inject constructor(
     private val pluginManager: PluginManager,
     private val profileManager: ProfileManager,
     private val debridSettingsDataStore: DebridSettingsDataStore,
+    private val playerSettingsDataStore: com.nuvio.tv.data.local.PlayerSettingsDataStore,
     private val tmdbService: TmdbService,
     private val debridStreamPresentation: DebridStreamPresentation,
     private val localDebridAvailabilityService: LocalDebridAvailabilityService,
@@ -161,8 +162,17 @@ class StreamRepositoryImpl @Inject constructor(
             }.map { result ->
                 // Cached results predate releases tried since: label and arrange them on every delivery.
                 if (result !is NetworkResult.Success) result
-                else NetworkResult.Success(BuiltInUsenetService.arrangeOutcomes(result.data, unplayable::contains, unplayable::played,
-                    sourceConfiguration.usenetSources.availableFirst, unplayable::sibling))
+                else {
+                    val arranged = BuiltInUsenetService.arrangeOutcomes(
+                        result.data,
+                        unplayable::contains,
+                        unplayable::played,
+                        sourceConfiguration.usenetSources.availableFirst,
+                        unplayable::sibling
+                    )
+                    val filtered = applyUntrustedReleaseGroupFilter(arranged)
+                    NetworkResult.Success(filtered)
+                }
             }
         )
     }
@@ -173,9 +183,21 @@ class StreamRepositoryImpl @Inject constructor(
         videoId: String,
         season: Int?,
         episode: Int?
-    ): List<AddonStreams>? = streamSearchSessions.peek(
-        buildStreamSearchRequestKey(captureSourceConfiguration(), type, videoId, season, episode)
-    )
+    ): List<AddonStreams>? {
+        val cached = streamSearchSessions.peek(
+            buildStreamSearchRequestKey(captureSourceConfiguration(), type, videoId, season, episode)
+        ) ?: return null
+        return applyUntrustedReleaseGroupFilter(cached)
+    }
+
+    private suspend fun applyUntrustedReleaseGroupFilter(groups: List<AddonStreams>): List<AddonStreams> {
+        val excludeUntrusted = playerSettingsDataStore.playerSettings.first().excludeUntrustedReleaseGroups
+        return if (excludeUntrusted) {
+            com.nuvio.tv.core.streams.UntrustedReleaseGroupFilter.filterGroups(groups)
+        } else {
+            groups
+        }
+    }
 
     private fun buildStreamSearchRequestKey(
         sourceConfiguration: StreamSourceConfigurationSnapshot,

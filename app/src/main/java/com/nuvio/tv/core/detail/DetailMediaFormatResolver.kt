@@ -97,6 +97,7 @@ object DetailMediaFormatResolver {
     private val hdr10PlusRegex = Regex("(^|[^a-z0-9])(hdr10\\+|hdr10plus|hdr10[ ._-]?plus)([^a-z0-9]|$)")
     private val hdr10Regex = Regex("(^|[^a-z0-9])(hdr10|hdr)([^a-z0-9+]|$)")
     private val hlgRegex = Regex("(^|[^a-z0-9])hlg([^a-z0-9]|$)")
+    private val sdrRegex = Regex("(^|[^a-z0-9])sdr([^a-z0-9]|$)")
 
     private val atmosRegex = Regex("(^|[^a-z0-9])atmos([^a-z0-9]|$)")
     private val dtsXRegex = Regex("(^|[^a-z0-9])(dts[:._ -]?x|dtsx)([^a-z0-9]|$)")
@@ -127,7 +128,8 @@ object DetailMediaFormatResolver {
         val hasDv: Boolean,
         val hasHdr10Plus: Boolean,
         val hasHdr10: Boolean,
-        val hasHlg: Boolean
+        val hasHlg: Boolean,
+        val hasExplicitSdr: Boolean = false
     ) {
         val isSdrOnly: Boolean
             get() = !hasDv && !hasHdr10Plus && !hasHdr10 && !hasHlg
@@ -167,6 +169,7 @@ object DetailMediaFormatResolver {
         val peakResolution = resolvePeakResolution(candidates)
         val peakDynamicRange = resolvePeakDynamicRange(
             candidates = candidates,
+            peakResolution = peakResolution,
             capabilities = capabilities,
             matchTvVideoCapabilities = matchTvVideoCapabilities
         )
@@ -187,8 +190,6 @@ object DetailMediaFormatResolver {
     private fun isPlayableStream(stream: Stream): Boolean {
         return !stream.url.isNullOrBlank() ||
             !stream.infoHash.isNullOrBlank() ||
-            !stream.ytId.isNullOrBlank() ||
-            !stream.externalUrl.isNullOrBlank() ||
             stream.clientResolve != null
     }
 
@@ -229,12 +230,18 @@ object DetailMediaFormatResolver {
 
     private fun resolvePeakDynamicRange(
         candidates: List<Pair<Stream, DirectDebridStreamFilter.StreamFacts>>,
+        peakResolution: DetailResolutionBadge?,
         capabilities: DeviceMediaCapabilities,
         matchTvVideoCapabilities: Boolean
-    ): DetailDynamicRangeBadge {
+    ): DetailDynamicRangeBadge? {
+        val parsedList = candidates.map { (stream, _) -> parseDynamicRange(stream) }
+        val hasExplicitDynamicRange = parsedList.any { !it.isSdrOnly || it.hasExplicitSdr }
+        if (!hasExplicitDynamicRange && peakResolution == null) {
+            return null
+        }
+
         val enforceTvCaps = matchTvVideoCapabilities && capabilities.videoKnown
-        val resolved = candidates.map { (stream, _) ->
-            val parsed = parseDynamicRange(stream)
+        val resolved = parsedList.map { parsed ->
             if (enforceTvCaps) {
                 resolveDynamicRangeForDisplay(parsed, capabilities)
             } else {
@@ -251,11 +258,13 @@ object DetailMediaFormatResolver {
         val hasHdr10Plus = hdr10PlusRegex.containsMatchIn(text)
         val hasHlg = hlgRegex.containsMatchIn(text)
         val hasHdr10 = hdr10Regex.containsMatchIn(text)
+        val hasExplicitSdr = sdrRegex.containsMatchIn(text)
         return ParsedDynamicRange(
             hasDv = hasDv,
             hasHdr10Plus = hasHdr10Plus,
             hasHdr10 = hasHdr10,
-            hasHlg = hasHlg
+            hasHlg = hasHlg,
+            hasExplicitSdr = hasExplicitSdr
         )
     }
 

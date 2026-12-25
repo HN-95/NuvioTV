@@ -73,6 +73,13 @@ internal fun PlaybackSubtitlesSection(
         enabled = enabled
     )
     SettingsToggleRow(
+        title = stringResource(R.string.sub_prefer_addon_subtitles),
+        subtitle = stringResource(R.string.sub_prefer_addon_subtitles_desc),
+        checked = style.preferAddonSubtitles,
+        onToggle = { onUpdate { setSubtitlePreferAddonSubtitles(!style.preferAddonSubtitles) } },
+        enabled = enabled
+    )
+    SettingsToggleRow(
         title = stringResource(R.string.sub_show_only_preferred_languages),
         subtitle = stringResource(
             if (style.hasPreferredSubtitleLanguage) {

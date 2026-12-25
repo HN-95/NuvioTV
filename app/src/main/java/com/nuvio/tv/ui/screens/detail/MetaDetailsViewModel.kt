@@ -1045,7 +1045,9 @@ class MetaDetailsViewModel @Inject constructor(
 
                 mediaFormatProbeStreams.value = emptyList()
                 delay(450L)
-                runCatching {
+                var latestLiveStreams: List<AddonStreams> = emptyList()
+                var firstPublishJob: Job? = null
+                try {
                     streamRepository.getStreamsFromAllAddons(
                         type = target.type,
                         videoId = target.videoId,
@@ -1053,13 +1055,30 @@ class MetaDetailsViewModel @Inject constructor(
                         episode = target.episode,
                         contentId = target.contentId
                     ).collect { result ->
-                        if (result is NetworkResult.Success) {
-                            mediaFormatProbeStreams.value = result.data
+                        if (result is NetworkResult.Success && result.data.isNotEmpty()) {
+                            latestLiveStreams = result.data
+                            if (mediaFormatProbeStreams.value.isNotEmpty()) {
+                                mediaFormatProbeStreams.value = latestLiveStreams
+                            } else if (firstPublishJob == null) {
+                                // Brief settle window so fast SDR/redirect addons don't flash
+                                // before higher-quality sibling addons land.
+                                firstPublishJob = viewModelScope.launch {
+                                    delay(350L)
+                                    if (latestLiveStreams.isNotEmpty()) {
+                                        mediaFormatProbeStreams.value = latestLiveStreams
+                                    }
+                                }
+                            }
                         }
                     }
-                }.onFailure { error ->
+                    if (latestLiveStreams.isNotEmpty()) {
+                        mediaFormatProbeStreams.value = latestLiveStreams
+                    }
+                } catch (error: Throwable) {
                     if (error is CancellationException) throw error
                     Log.w(TAG, "Media format badge stream probe failed: ${error.message}")
+                } finally {
+                    firstPublishJob?.cancel()
                 }
             }
         }

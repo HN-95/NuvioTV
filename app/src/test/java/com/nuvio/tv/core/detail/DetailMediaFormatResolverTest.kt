@@ -315,10 +315,51 @@ class DetailMediaFormatResolverTest {
         assertNull(result.audio?.channels)
     }
 
+    @Test
+    fun `1080p resolution badge uses FHD label`() {
+        assertEquals("FHD", DetailResolutionBadge.FHD_1080P.compactLabel)
+        assertEquals("1080p FHD", DetailResolutionBadge.FHD_1080P.expandedLabel)
+    }
+
+    @Test
+    fun `ignores external redirect links and untagged streams without fabricating SDR badge`() {
+        val addonStreams = listOf(
+            AddonStreams(
+                addonName = "WatchHub",
+                addonLogo = null,
+                streams = listOf(
+                    stream(
+                        name = "Watch on Netflix",
+                        url = null,
+                        externalUrl = "https://www.netflix.com/title/12345"
+                    ),
+                    stream(
+                        name = "Server 1",
+                        url = "https://cdn.example/untagged.mp4"
+                    )
+                )
+            )
+        )
+
+        val result = DetailMediaFormatResolver.resolve(
+            addonStreams = addonStreams,
+            capabilities = fullTvAndAvrCaps,
+            matchTvVideoCapabilities = true,
+            matchDeviceAudioCapabilities = true,
+            audioCapabilityMode = DetailAudioCapabilityMode.HARDWARE_OUTPUT
+        )
+
+        assertFalse(result.isNotEmpty)
+        assertNull(result.resolution)
+        assertNull(result.dynamicRange)
+        assertNull(result.audio)
+    }
+
     private fun stream(
         name: String,
         url: String?,
         infoHash: String? = null,
+        externalUrl: String? = null,
         cached: Boolean = false
     ): Stream = Stream(
         name = name,
@@ -328,7 +369,7 @@ class DetailMediaFormatResolverTest {
         ytId = null,
         infoHash = infoHash,
         fileIdx = null,
-        externalUrl = null,
+        externalUrl = externalUrl,
         behaviorHints = null,
         addonName = "TestAddon",
         addonLogo = null,
