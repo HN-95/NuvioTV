@@ -70,6 +70,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -236,6 +237,7 @@ class MetaDetailsViewModel @Inject constructor(
         observeRelatedWatchedStatus()
         observeBlurUnwatchedEpisodes()
         observeSeasonPostersEnabled()
+        observeBackgroundMode()
         observeHideUnwatchedEpisodesDescription()
         observeHideUnwatchedCast()
         observeEpisodeOptionsOverlayStyle()
@@ -825,6 +827,18 @@ class MetaDetailsViewModel @Inject constructor(
                 .collectLatest { enabled ->
                     _uiState.update { state ->
                         if (state.seasonPostersEnabled == enabled) state else state.copy(seasonPostersEnabled = enabled)
+                    }
+                }
+        }
+    }
+
+    private fun observeBackgroundMode() {
+        viewModelScope.launch {
+            layoutPreferenceDataStore.detailBackgroundMode
+                .distinctUntilChanged()
+                .collectLatest { mode ->
+                    _uiState.update { state ->
+                        if (state.backgroundMode == mode) state else state.copy(backgroundMode = mode)
                     }
                 }
         }
@@ -1445,8 +1459,10 @@ class MetaDetailsViewModel @Inject constructor(
         // Home rows usually fetched this title's ratings already. Showing them with the meta avoids a second
         // layout and draw of the hero when they would land a moment later, which froze a playing trailer.
         val cachedMdbListRatings = if (isServerItem) null else cachedMdbListRatings(enriched)
+        val detailMeta = withHandoffTrailer(enriched)
+        if (trailerHandoffActive) withContext(Dispatchers.Default) { detailMeta.watchableEpisodes() }
         applyMeta(
-            meta = withHandoffTrailer(enriched),
+            meta = detailMeta,
             initialNextToWatch = cachedNextToWatch,
             cachedMdbListRatings = cachedMdbListRatings
         )
